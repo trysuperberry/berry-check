@@ -30,6 +30,21 @@ export async function POST(request: NextRequest) {
 
     const body = await request.json();
     const { url, mode = 'site', maxPages = 10 } = body;
+    // Verify reCAPTCHA
+    const { recaptchaToken } = body;
+    if (!recaptchaToken) {
+      return NextResponse.json({ error: 'Please complete the CAPTCHA verification.' }, { status: 400 });
+    }
+    const recaptchaRes = await fetch('https://www.google.com/recaptcha/api/siteverify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: `secret=${process.env.RECAPTCHA_SECRET_KEY}&response=${recaptchaToken}`,
+    });
+    const recaptchaData = await recaptchaRes.json();
+    if (!recaptchaData.success) {
+      return NextResponse.json({ error: 'CAPTCHA verification failed. Please try again.' }, { status: 403 });
+    }
+
 
     if (!url || typeof url !== 'string') {
       return NextResponse.json({ error: 'URL is required' }, { status: 400 });
