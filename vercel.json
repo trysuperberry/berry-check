@@ -1,12 +1,6 @@
 {
   "functions": {
     "src/app/api/audit/route.ts": {
-      "maxDuration": 60
-    },
-    "src/app/api/send-report/route.ts": {
-      "maxDuration": 10
-    },
-    "src/app/api/report/[id]/route.ts": {
       "maxDuration": 10
     }
   }
