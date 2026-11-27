@@ -1,56 +1,398 @@
-import { NextRequest, NextResponse } from 'next/server';
-import { crawlSite } from '@/lib/crawler';
+'use client';
 
-// Vercel Hobby plan: max 10s timeout. Keep crawl small.
-export const maxDuration = 60; // Works on Pro, ignored on Hobby (stays 10s)
+import { useState, useCallback } from 'react';
+import type { SiteAudit, AuditCategory } from '@/lib/crawler';
 
-// Simple in-memory rate limiter
-const rateLimiter = new Map<string, { count: number; resetAt: number }>();
-const MAX_REQUESTS = 10;
-const WINDOW_MS = 3600000;
+const CATEGORY_META: Record<AuditCategory, { label: string; icon: string }> = {
+  'crawlability': { label: 'Crawlability', icon: '🕷️' },
+  'meta-tags': { label: 'Meta Tags', icon: '🏷️' },
+  'content': { label: 'Content', icon: '📄' },
+  'links': { label: 'Links', icon: '🔗' },
+  'performance': { label: 'Performance', icon: '⚡' },
+  'https': { label: 'HTTPS', icon: '🔒' },
+  'ai-readiness': { label: 'AI Readiness', icon: '🤖' },
+  'accessibility': { label: 'Accessibility', icon: '♿' },
+};
 
-function checkRateLimit(ip: string): boolean {
-  const now = Date.now();
-  const entry = rateLimiter.get(ip);
-  if (!entry || now > entry.resetAt) {
-    rateLimiter.set(ip, { count: 1, resetAt: now + WINDOW_MS });
-    return true;
-  }
-  if (entry.count >= MAX_REQUESTS) return false;
-  entry.count++;
-  return true;
+function scoreColor(score: number): string {
+  if (score >= 80) return 'text-[#22c55e]';
+  if (score >= 60) return 'text-[#eab308]';
+  return 'text-[#ef4444]';
 }
 
-export async function POST(request: NextRequest) {
-  try {
-    const ip = request.headers.get('x-forwarded-for') || request.headers.get('x-real-ip') || 'unknown';
-    if (!checkRateLimit(ip)) {
-      return NextResponse.json({ error: 'Rate limit exceeded. Max 10 audits per hour.' }, { status: 429 });
-    }
+function scoreColorHex(score: number): string {
+  if (score >= 80) return '#22c55e';
+  if (score >= 60) return '#eab308';
+  return '#ef4444';
+}
 
-    const body = await request.json();
-    const { url, mode = 'site', maxPages = 10 } = body;
+function scoreBg(score: number): string {
+  if (score >= 80) return 'bg-[#22c55e]';
+  if (score >= 60) return 'bg-[#eab308]';
+  return 'bg-[#ef4444]';
+}
 
-    if (!url || typeof url !== 'string') {
-      return NextResponse.json({ error: 'URL is required' }, { status: 400 });
-    }
+function sevBadge(severity: string) {
+  const styles: Record<string, string> = {
+    error: 'bg-red-500/10 text-red-400 border-red-500/20',
+    warning: 'bg-yellow-500/10 text-yellow-400 border-yellow-500/20',
+    notice: 'bg-blue-500/10 text-blue-400 border-blue-500/20',
+  };
+  return styles[severity] || styles.notice;
+}
 
-    let cleanUrl = url.trim();
-    if (!cleanUrl.startsWith('http')) cleanUrl = `https://${cleanUrl}`;
+export default function BerryCheck() {
+  const [url, setUrl] = useState('');
+  const [mode, setMode] = useState<'site' | 'page'>('site');
+  const [loading, setLoading] = useState(false);
+  const [crawlStatus, setCrawlStatus] = useState('');
+  const [result, setResult] = useState<SiteAudit | null>(null);
+  const [error, setError] = useState('');
+  const [expandedCategory, setExpandedCategory] = useState<string | null>(null);
+  const [expandedIssue, setExpandedIssue] = useState<string | null>(null);
+  const [email, setEmail] = useState('');
+  const [emailSent, setEmailSent] = useState(false);
+  const [emailError, setEmailError] = useState('');
+  const [sendingEmail, setSendingEmail] = useState(false);
+  const [competitorUrl, setCompetitorUrl] = useState('');
+  const [competitorResult, setCompetitorResult] = useState<SiteAudit | null>(null);
+  const [comparingCompetitor, setComparingCompetitor] = useState(false);
 
-    try { new URL(cleanUrl); } catch {
-      return NextResponse.json({ error: 'Invalid URL format' }, { status: 400 });
-    }
+  const runAudit = useCallback(async () => {
+    if (!url.trim()) return;
+    setLoading(true); setError(''); setResult(null);
+    setExpandedCategory(null); setExpandedIssue(null);
+    setEmailSent(false); setCompetitorResult(null);
+    const messages = ['Connecting to server...','Checking robots.txt...','Crawling pages...','Analyzing meta tags...','Checking content quality...','Testing links...','Measuring performance...','Checking AI readiness...','Analyzing sitemap...','Detecting social profiles...','Calculating Berry Score...'];
+    let msgIdx = 0;
+    const statusInterval = setInterval(() => { setCrawlStatus(messages[Math.min(msgIdx++, messages.length - 1)]); }, 3000);
+    try {
+      setCrawlStatus(messages[0]);
+      const response = await fetch('/api/audit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: url.trim(), mode, maxPages: 15 }) });
+      clearInterval(statusInterval);
+      if (!response.ok) { const data = await response.json(); throw new Error(data.error || 'Audit failed'); }
+      const data = await response.json(); setResult(data);
+    } catch (err: unknown) { const message = err instanceof Error ? err.message : 'Something went wrong'; setError(message);
+    } finally { setLoading(false); setCrawlStatus(''); }
+  }, [url, mode]);
 
-    // Hobby plan has 10s limit, so cap pages low to avoid timeout
-    const cappedMaxPages = Math.min(Math.max(1, maxPages), 15);
+  const runCompetitorAudit = useCallback(async () => {
+    if (!competitorUrl.trim()) return; setComparingCompetitor(true);
+    try { const response = await fetch('/api/audit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: competitorUrl.trim(), mode: 'site', maxPages: 15 }) });
+      if (response.ok) setCompetitorResult(await response.json());
+    } catch { /* silent */ } finally { setComparingCompetitor(false); }
+  }, [competitorUrl]);
 
-    const result = await crawlSite(cleanUrl, mode === 'page' ? 1 : cappedMaxPages);
+  const sendReport = useCallback(async () => {
+    if (!email.trim() || !result) return; setSendingEmail(true); setEmailError('');
+    try { const response = await fetch('/api/send-report', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: email.trim(), auditData: result }) });
+      const data = await response.json(); if (!response.ok) throw new Error(data.error); setEmailSent(true);
+    } catch (err: unknown) { const message = err instanceof Error ? err.message : 'Failed to send'; setEmailError(message);
+    } finally { setSendingEmail(false); }
+  }, [email, result]);
 
-    return NextResponse.json(result);
-  } catch (error: unknown) {
-    console.error('Audit error:', error);
-    const message = error instanceof Error ? error.message : 'Audit failed';
-    return NextResponse.json({ error: message }, { status: 500 });
-  }
+  const categoryIssues = (cat: AuditCategory) => result?.issues.filter(i => i.category === cat) || [];
+
+  return (
+    <div className="min-h-screen bg-[#f5f4f0]">
+      <header className="bg-[#010619] border-b border-[#5B23F6]/20">
+        <div className="max-w-6xl mx-auto px-4 py-4 flex items-center justify-between">
+          <a href="https://superberry.io" className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-[#5B23F6] to-[#FB45B4] flex items-center justify-center">
+              <span className="text-white text-sm font-bold">S</span>
+            </div>
+            <span className="text-white font-semibold text-lg" style={{ fontFamily: 'Sora, sans-serif' }}>
+              <span className="text-[#5B23F6]">Berry</span> Check
+            </span>
+          </a>
+          <a href="https://superberry.io" className="text-sm text-gray-400 hover:text-[#FB45B4] transition" style={{ fontFamily: 'Poppins, sans-serif' }}>by Superberry</a>
+        </div>
+      </header>
+
+      <section className="bg-[#010619] pb-16 pt-12">
+        <div className="max-w-3xl mx-auto px-4 text-center">
+          <h1 className="text-white mb-3" style={{ fontFamily: 'Sora, sans-serif', fontSize: '2.5rem', fontWeight: 800, lineHeight: 1.1 }}>
+            FREE WEBSITE <span className="text-[#5B23F6]">AUDIT.</span>
+          </h1>
+          <p className="text-gray-400 text-sm mb-8 max-w-lg mx-auto" style={{ fontFamily: 'Poppins, sans-serif' }}>50+ checks across SEO, performance, content, links, and AI search readiness. Powered by Superberry.</p>
+          <div className="max-w-2xl mx-auto">
+            <div className="flex gap-2 mb-4">
+              <input type="text" value={url} onChange={e => setUrl(e.target.value)} onKeyDown={e => e.key === 'Enter' && runAudit()}
+                placeholder="Enter website URL (e.g. example.com)"
+                className="flex-1 px-5 py-3.5 rounded-lg bg-[#0d0d1a] border border-[#5B23F6]/30 text-white text-sm placeholder:text-gray-500 focus:border-[#5B23F6] focus:ring-2 focus:ring-[#5B23F6]/20"
+                style={{ fontFamily: 'Poppins, sans-serif' }} disabled={loading} />
+              <button onClick={runAudit} disabled={loading || !url.trim()} className="btn-primary px-7 py-3.5 text-sm whitespace-nowrap">
+                {loading ? 'Auditing...' : 'Run Audit \u2192'}
+              </button>
+            </div>
+            <div className="flex items-center gap-3 justify-center">
+              <button onClick={() => setMode('site')} className={`px-5 py-2 rounded-lg text-xs font-medium transition ${mode === 'site' ? 'bg-[#5B23F6] text-white' : 'bg-transparent border border-gray-600 text-gray-400 hover:border-[#5B23F6] hover:text-white'}`}>Whole Site</button>
+              <button onClick={() => setMode('page')} className={`px-5 py-2 rounded-lg text-xs font-medium transition ${mode === 'page' ? 'bg-[#5B23F6] text-white' : 'bg-transparent border border-gray-600 text-gray-400 hover:border-[#5B23F6] hover:text-white'}`}>Single Page</button>
+              <span className="text-xs text-gray-500">Up to 15 pages free</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <main className="max-w-5xl mx-auto px-4 py-10">
+        {loading && (
+          <section className="text-center py-20 fade-in">
+            <div className="spinner mx-auto mb-5" />
+            <p className="text-sm text-[#5B23F6] font-medium crawl-pulse" style={{ fontFamily: 'Sora, sans-serif' }}>{crawlStatus}</p>
+            <p className="text-xs text-gray-400 mt-2" style={{ fontFamily: 'Poppins, sans-serif' }}>This may take a few minutes for larger sites</p>
+          </section>
+        )}
+
+        {error && (<div className="bg-red-50 border border-red-200 rounded-xl p-5 text-center text-sm text-red-600 mb-8 fade-in">{error}</div>)}
+
+        {result && !loading && (
+          <div className="space-y-8 fade-in">
+            <section className="bg-[#010619] rounded-2xl p-8 text-white">
+              <div className="flex items-center gap-2 text-sm text-gray-400 mb-6" style={{ fontFamily: 'Poppins, sans-serif' }}>
+                <span>\u{1F310}</span>
+                <span className="font-medium text-white">{result.url.replace(/^https?:\/\//, '')}</span>
+                <span className="ml-3 px-2 py-0.5 rounded bg-[#5B23F6]/20 text-[#8A5CFF] text-xs">{result.pagesCrawled} pages crawled</span>
+                <span className="ml-auto text-xs text-gray-500">Audited just now</span>
+              </div>
+              <div className="flex items-center gap-8">
+                <div className="flex-shrink-0">
+                  <svg width="130" height="130" viewBox="0 0 130 130">
+                    <circle cx="65" cy="65" r="52" fill="none" stroke="#1a1a2e" strokeWidth="7" />
+                    <circle cx="65" cy="65" r="52" fill="none" stroke={scoreColorHex(result.berryScore)} strokeWidth="7" strokeLinecap="round" strokeDasharray="327" strokeDashoffset={327 - (327 * result.berryScore / 100)} className="score-ring-animated" transform="rotate(-90 65 65)" />
+                    <text x="65" y="58" textAnchor="middle" fill="white" fontSize="32" fontWeight="700" fontFamily="Sora, sans-serif">{result.berryScore}</text>
+                    <text x="65" y="78" textAnchor="middle" fill="#8A5CFF" fontSize="11" fontFamily="Poppins, sans-serif">Berry Score</text>
+                  </svg>
+                </div>
+                <div className="flex-1 grid grid-cols-4 gap-3">
+                  <div className="dark-card p-4 text-center"><div className="text-2xl font-bold text-red-400" style={{ fontFamily: 'Sora, sans-serif' }}>{result.summary.errors}</div><div className="text-xs text-red-400/70 mt-1">Errors</div></div>
+                  <div className="dark-card p-4 text-center"><div className="text-2xl font-bold text-yellow-400" style={{ fontFamily: 'Sora, sans-serif' }}>{result.summary.warnings}</div><div className="text-xs text-yellow-400/70 mt-1">Warnings</div></div>
+                  <div className="dark-card p-4 text-center"><div className="text-2xl font-bold text-blue-400" style={{ fontFamily: 'Sora, sans-serif' }}>{result.summary.notices}</div><div className="text-xs text-blue-400/70 mt-1">Notices</div></div>
+                  <div className="dark-card p-4 text-center"><div className="text-2xl font-bold text-[#22c55e]" style={{ fontFamily: 'Sora, sans-serif' }}>{result.summary.passed}</div><div className="text-xs text-[#22c55e]/70 mt-1">Passed</div></div>
+                </div>
+              </div>
+            </section>
+
+            <section className="bg-white rounded-2xl border border-gray-200 p-7">
+              <h2 className="text-lg font-bold mb-1 text-[#010619]" style={{ fontFamily: 'Sora, sans-serif' }}>CATEGORY SCORES</h2>
+              <p className="text-xs text-gray-400 mb-5">Click any category for details</p>
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                {(Object.keys(CATEGORY_META) as AuditCategory[]).map(cat => {
+                  const score = result.categoryScores[cat] || 0;
+                  const issues = categoryIssues(cat);
+                  const errors = issues.filter(i => i.severity === 'error').length;
+                  const warnings = issues.filter(i => i.severity === 'warning').length;
+                  const isExpanded = expandedCategory === cat;
+                  return (
+                    <div key={cat} className={`category-card rounded-xl border-2 p-4 ${isExpanded ? 'border-[#5B23F6] bg-[#5B23F6]/5' : 'border-gray-100 hover:border-[#5B23F6]/40'}`} onClick={() => setExpandedCategory(isExpanded ? null : cat)}>
+                      <div className="text-xs font-medium text-gray-500">{CATEGORY_META[cat].icon} {CATEGORY_META[cat].label}</div>
+                      <div className={`text-2xl font-bold mt-1 ${scoreColor(score)}`} style={{ fontFamily: 'Sora, sans-serif' }}>{score}</div>
+                      <div className="h-1.5 bg-gray-100 rounded-full mt-2"><div className={`h-1.5 rounded-full bar-animated ${scoreBg(score)}`} style={{ width: `${score}%` }} /></div>
+                      <div className="text-[11px] text-[#5B23F6] mt-2 font-medium">
+                        {errors > 0 && `${errors} error${errors > 1 ? 's' : ''}`}{errors > 0 && warnings > 0 && ', '}{warnings > 0 && `${warnings} warning${warnings > 1 ? 's' : ''}`}{errors === 0 && warnings === 0 && '\u2713 All good'}
+                      </div>
+                    </div>);
+                })}
+              </div>
+              {expandedCategory && (
+                <div className="mt-5 bg-[#5B23F6]/5 border border-[#5B23F6]/20 rounded-xl p-5 fade-in">
+                  <div className="flex items-center gap-2 mb-4">
+                    <span className="font-semibold text-sm" style={{ fontFamily: 'Sora, sans-serif' }}>{CATEGORY_META[expandedCategory as AuditCategory].icon} {CATEGORY_META[expandedCategory as AuditCategory].label}</span>
+                    <span className={`ml-auto text-sm font-bold ${scoreColor(result.categoryScores[expandedCategory as AuditCategory] || 0)}`}>{result.categoryScores[expandedCategory as AuditCategory] || 0}/100</span>
+                  </div>
+                  <div className="space-y-2.5">
+                    {categoryIssues(expandedCategory as AuditCategory).map((issue, i) => (
+                      <div key={i} className="flex items-center gap-2.5 text-xs">
+                        <span className={`px-2.5 py-0.5 rounded-md text-[10px] font-medium border ${sevBadge(issue.severity)}`}>{issue.severity}</span>
+                        <span className="text-gray-800">{issue.title}</span>
+                        <span className="text-gray-400 ml-auto">{issue.count} page{(issue.count || 0) > 1 ? 's' : ''}</span>
+                      </div>))}
+                    {categoryIssues(expandedCategory as AuditCategory).length === 0 && (<p className="text-xs text-[#22c55e]">No issues found in this category.</p>)}
+                  </div>
+                </div>
+              )}
+            </section>
+
+            <section className="bg-white rounded-2xl border border-gray-200 p-7">
+              <div className="flex items-center gap-3 mb-5">
+                <h2 className="text-lg font-bold text-[#010619]" style={{ fontFamily: 'Sora, sans-serif' }}>ISSUES FOUND</h2>
+                <span className="px-2.5 py-0.5 rounded-full bg-[#5B23F6]/10 text-[#5B23F6] text-xs font-medium">{result.issues.length} total</span>
+              </div>
+              <div className="divide-y divide-gray-100">
+                {result.issues.slice(0, 15).map((issue, i) => (
+                  <div key={i}>
+                    <div className="issue-row flex items-start gap-3 py-3.5" onClick={() => setExpandedIssue(expandedIssue === issue.id ? null : issue.id)}>
+                      <span className={`px-2.5 py-0.5 rounded-md text-[10px] font-medium mt-0.5 whitespace-nowrap border ${sevBadge(issue.severity)}`}>{issue.severity}</span>
+                      <div className="flex-1 min-w-0">
+                        <div className="text-sm font-medium text-[#010619]">{issue.title}</div>
+                        <div className="text-xs text-gray-400 mt-0.5">{issue.description}</div>
+                      </div>
+                      <span className="text-xs text-gray-400 whitespace-nowrap">{issue.count} page{(issue.count || 0) > 1 ? 's' : ''}</span>
+                    </div>
+                    {expandedIssue === issue.id && issue.affectedPages && (
+                      <div className="bg-gray-50 rounded-xl p-4 mb-3 ml-16 fade-in">
+                        <div className="text-xs text-gray-600 mb-3 p-3 bg-white rounded-lg border border-gray-200">
+                          <strong className="font-semibold text-[#010619]">How to fix:</strong> {issue.howToFix}
+                        </div>
+                        <table className="w-full text-xs"><thead><tr className="text-gray-500 border-b"><th className="text-left py-1.5 font-medium">Affected URL</th></tr></thead>
+                          <tbody>{issue.affectedPages.slice(0, 10).map((pageUrl, j) => (<tr key={j} className="border-b border-gray-100"><td className="py-2 text-[#5B23F6] truncate max-w-md">{pageUrl.replace(result.url, '')}</td></tr>))}
+                            {issue.affectedPages.length > 10 && <tr><td className="py-2 text-gray-400 text-center">+ {issue.affectedPages.length - 10} more</td></tr>}
+                          </tbody></table>
+                      </div>
+                    )}
+                  </div>))}
+              </div>
+            </section>
+
+            <section className="bg-[#010619] rounded-2xl p-7 text-white">
+              <div className="flex items-center gap-2.5 mb-1">
+                <span className="text-lg">\u{1F916}</span>
+                <h2 className="text-lg font-bold" style={{ fontFamily: 'Sora, sans-serif' }}>AI SEARCH READINESS</h2>
+                <span className={`ml-auto text-xl font-bold ${scoreColor(result.aiReadiness.score)}`}>{result.aiReadiness.score}/100</span>
+              </div>
+              <p className="text-xs text-gray-400 mb-6">How well your site is optimized for ChatGPT, Perplexity, Gemini, and AI Overviews</p>
+              <div className="grid grid-cols-2 gap-3">
+                {result.aiReadiness.checks.map((check, i) => (
+                  <div key={i} className="dark-card p-3 flex items-center gap-2.5 text-xs">
+                    <span className={`text-sm ${check.passed ? 'text-[#22c55e]' : 'text-red-400'}`}>{check.passed ? '\u2713' : '\u2717'}</span>
+                    <span className="text-gray-300">{check.name}</span>
+                  </div>))}
+              </div>
+            </section>
+
+            <section className="bg-white rounded-2xl border border-gray-200 p-7">
+              <h2 className="text-lg font-bold mb-1 text-[#010619]" style={{ fontFamily: 'Sora, sans-serif' }}>SOCIAL MEDIA PRESENCE</h2>
+              <p className="text-xs text-gray-400 mb-5">Detected from website links and meta tags</p>
+              <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
+                {result.socialPresence.platforms.map((p, i) => (
+                  <div key={i} className="border border-gray-200 rounded-xl p-4 hover:border-[#5B23F6]/30 transition">
+                    <div className="text-sm font-semibold text-[#010619]" style={{ fontFamily: 'Sora, sans-serif' }}>{p.name}</div>
+                    <span className={`inline-flex items-center gap-1 text-[11px] px-2.5 py-0.5 rounded-md mt-2 font-medium ${p.found ? 'bg-[#22c55e]/10 text-[#22c55e]' : 'bg-red-500/10 text-red-400'}`}>{p.found ? '\u2713 Found' : '\u2717 Not found'}</span>
+                    <div className="text-[11px] text-gray-400 mt-1.5">Link: {p.linkOnSite ? 'Yes' : 'No'} | Tags: {p.metaTags ? 'Yes' : 'No'}</div>
+                  </div>))}
+              </div>
+            </section>
+
+            <section className="bg-white rounded-2xl border border-gray-200 p-7">
+              <h2 className="text-lg font-bold mb-5 text-[#010619]" style={{ fontFamily: 'Sora, sans-serif' }}>ROBOTS.TXT & SITEMAP</h2>
+              <div className="grid md:grid-cols-2 gap-6">
+                <div>
+                  <div className="flex items-center gap-2 mb-3">
+                    <span className="text-sm font-semibold text-[#010619]">robots.txt</span>
+                    <span className={`text-[11px] px-2.5 py-0.5 rounded-md font-medium ${result.robotsTxt.found ? 'bg-[#22c55e]/10 text-[#22c55e]' : 'bg-red-500/10 text-red-400'}`}>{result.robotsTxt.found ? '\u2713 Found' : '\u2717 Not found'}</span>
+                  </div>
+                  {result.robotsTxt.found && (<>
+                    <pre className="bg-[#010619] text-gray-300 rounded-xl p-4 text-xs overflow-x-auto max-h-32 font-mono leading-relaxed">{result.robotsTxt.content.substring(0, 500)}</pre>
+                    <div className="mt-3 space-y-1.5 text-xs">
+                      <div className="flex items-center gap-2"><span className={result.robotsTxt.hasSitemapRef ? 'text-[#22c55e]' : 'text-red-400'}>{result.robotsTxt.hasSitemapRef ? '\u2713' : '\u2717'}</span>Sitemap reference</div>
+                      <div className="flex items-center gap-2"><span className={result.robotsTxt.googleBotAllowed ? 'text-[#22c55e]' : 'text-red-400'}>{result.robotsTxt.googleBotAllowed ? '\u2713' : '\u2717'}</span>Googlebot allowed</div>
+                      <div className="flex items-center gap-2"><span className={result.robotsTxt.aiBotRules ? 'text-[#22c55e]' : 'text-red-400'}>{result.robotsTxt.aiBotRules ? '\u2713' : '\u2717'}</span>AI bot rules</div>
+                    </div></>)}
+                </div>
+                <div>
+                  <div className="flex items-center gap-2 mb-3">
+                    <span className="text-sm font-semibold text-[#010619]">sitemap.xml</span>
+                    <span className={`text-[11px] px-2.5 py-0.5 rounded-md font-medium ${result.sitemap.found ? 'bg-[#22c55e]/10 text-[#22c55e]' : 'bg-red-500/10 text-red-400'}`}>{result.sitemap.found ? '\u2713 Found' : '\u2717 Not found'}</span>
+                  </div>
+                  {result.sitemap.found && (<>
+                    <div className="grid grid-cols-2 gap-2 mb-3">
+                      <div className="bg-[#010619] rounded-xl p-3 text-center"><div className="text-lg font-bold text-white">{result.sitemap.totalUrls}</div><div className="text-[11px] text-gray-400">Total URLs</div></div>
+                      <div className="bg-[#010619] rounded-xl p-3 text-center"><div className="text-lg font-bold text-[#22c55e]">{result.sitemap.validUrls}</div><div className="text-[11px] text-gray-400">Valid</div></div>
+                      <div className="bg-[#010619] rounded-xl p-3 text-center"><div className="text-lg font-bold text-red-400">{result.sitemap.brokenUrls}</div><div className="text-[11px] text-gray-400">Broken</div></div>
+                      <div className="bg-[#010619] rounded-xl p-3 text-center"><div className="text-lg font-bold text-yellow-400">{result.sitemap.redirectUrls}</div><div className="text-[11px] text-gray-400">Redirects</div></div>
+                    </div>
+                    <div className="space-y-1.5 text-xs">
+                      <div className="flex items-center gap-2"><span className={result.sitemap.isValidXml ? 'text-[#22c55e]' : 'text-red-400'}>{result.sitemap.isValidXml ? '\u2713' : '\u2717'}</span>Valid XML</div>
+                      <div className="flex items-center gap-2"><span className={result.sitemap.hasLastmod ? 'text-[#22c55e]' : 'text-red-400'}>{result.sitemap.hasLastmod ? '\u2713' : '\u2717'}</span>Lastmod dates</div>
+                    </div></>)}
+                </div>
+              </div>
+            </section>
+
+            <section className="bg-white rounded-2xl border border-gray-200 p-7">
+              <h2 className="text-lg font-bold mb-5 text-[#010619]" style={{ fontFamily: 'Sora, sans-serif' }}>ALL CRAWLED PAGES</h2>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs"><thead><tr className="text-gray-400 border-b border-gray-200"><th className="text-left py-2.5 font-medium">URL</th><th className="text-left py-2.5 font-medium w-24">Score</th><th className="text-center py-2.5 font-medium w-16">Errors</th><th className="text-center py-2.5 font-medium w-16">Warnings</th><th className="text-center py-2.5 font-medium w-16">Status</th></tr></thead>
+                  <tbody>{result.pages.slice(0, 20).map((page, i) => (
+                    <tr key={i} className="border-b border-gray-50 hover:bg-[#5B23F6]/[0.02] transition">
+                      <td className="py-2.5 text-[#5B23F6] truncate max-w-xs">{page.url.replace(result.url, '') || '/'}</td>
+                      <td className="py-2.5"><div className="flex items-center gap-2"><div className="w-14 h-1.5 bg-gray-100 rounded-full"><div className={`h-1.5 rounded-full ${scoreBg(page.score)}`} style={{ width: `${page.score}%` }} /></div><span className="font-semibold">{page.score}</span></div></td>
+                      <td className="py-2.5 text-center text-red-400 font-medium">{page.issues.filter(x => x.severity === 'error').length || '-'}</td>
+                      <td className="py-2.5 text-center text-yellow-500 font-medium">{page.issues.filter(x => x.severity === 'warning').length || '-'}</td>
+                      <td className={`py-2.5 text-center font-medium ${page.status === 200 ? 'text-[#22c55e]' : 'text-red-400'}`}>{page.status}</td>
+                    </tr>))}</tbody></table>
+                {result.pages.length > 20 && (<p className="text-center text-xs text-gray-400 mt-4">Showing 20 of {result.pages.length} pages</p>)}
+              </div>
+            </section>
+
+            <section className="bg-white rounded-2xl border border-gray-200 p-7">
+              <h2 className="text-lg font-bold mb-1 text-[#010619]" style={{ fontFamily: 'Sora, sans-serif' }}>COMPARE WITH COMPETITOR</h2>
+              <p className="text-xs text-gray-400 mb-5">Run a side-by-side audit against any competitor</p>
+              <div className="flex gap-2 mb-5">
+                <input type="text" value={competitorUrl} onChange={e => setCompetitorUrl(e.target.value)} placeholder="Enter competitor URL"
+                  className="flex-1 px-4 py-3 rounded-lg border border-gray-200 text-sm focus:border-[#5B23F6] focus:ring-2 focus:ring-[#5B23F6]/10" disabled={comparingCompetitor} />
+                <button onClick={runCompetitorAudit} disabled={comparingCompetitor || !competitorUrl.trim()} className="btn-primary px-6 py-3 text-sm">
+                  {comparingCompetitor ? 'Comparing...' : 'Compare \u2192'}
+                </button>
+              </div>
+              {competitorResult && (
+                <div className="fade-in">
+                  <div className="flex items-center gap-5 mb-5 text-xs">
+                    <div className="flex items-center gap-2"><span className="w-3 h-3 rounded bg-[#5B23F6]" /><span className="font-medium text-[#010619]">{result.url.replace(/^https?:\/\//, '')}</span><span className="text-gray-400">(you)</span></div>
+                    <div className="flex items-center gap-2"><span className="w-3 h-3 rounded bg-[#FB45B4]" /><span className="font-medium text-[#010619]">{competitorResult.url.replace(/^https?:\/\//, '')}</span><span className="text-gray-400">(competitor)</span></div>
+                  </div>
+                  <div className="space-y-2.5">
+                    <div className="flex items-center gap-3 py-3 border-b border-gray-200">
+                      <span className="text-xs font-semibold w-28 text-[#010619]">Berry Score</span>
+                      <div className="flex-1">
+                        <div className="flex gap-1 items-center mb-1.5"><div className="flex-1 h-2.5 bg-gray-100 rounded-full"><div className="h-2.5 rounded-full bg-[#5B23F6]" style={{ width: `${result.berryScore}%` }} /></div><span className="text-xs font-bold text-[#5B23F6] w-8">{result.berryScore}</span></div>
+                        <div className="flex gap-1 items-center"><div className="flex-1 h-2.5 bg-gray-100 rounded-full"><div className="h-2.5 rounded-full bg-[#FB45B4]" style={{ width: `${competitorResult.berryScore}%` }} /></div><span className="text-xs font-bold text-[#FB45B4] w-8">{competitorResult.berryScore}</span></div>
+                      </div>
+                    </div>
+                    {(Object.keys(CATEGORY_META) as AuditCategory[]).map(cat => (
+                      <div key={cat} className="flex items-center gap-3 py-2 border-b border-gray-50 text-xs">
+                        <span className="w-28 text-gray-500 font-medium">{CATEGORY_META[cat].label}</span>
+                        <span className={`w-8 text-center font-bold ${scoreColor(result.categoryScores[cat] || 0)}`}>{result.categoryScores[cat] || 0}</span>
+                        <span className="text-gray-300">vs</span>
+                        <span className={`w-8 text-center font-bold ${scoreColor(competitorResult.categoryScores[cat] || 0)}`}>{competitorResult.categoryScores[cat] || 0}</span>
+                      </div>))}
+                  </div>
+                </div>)}
+            </section>
+
+            <section className="bg-gradient-to-br from-[#5B23F6] to-[#4C17E5] rounded-2xl p-10 text-center text-white">
+              <h2 className="text-2xl font-bold mb-2" style={{ fontFamily: 'Sora, sans-serif' }}>GET YOUR FULL PDF REPORT</h2>
+              <p className="text-purple-200 text-sm mb-7">Enter your email to receive the complete audit with actionable fixes</p>
+              {!emailSent ? (<>
+                <div className="flex gap-2 max-w-md mx-auto">
+                  <input type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="you@company.com"
+                    className="flex-1 px-5 py-3.5 rounded-lg text-sm text-gray-900 bg-white border-0 focus:ring-2 focus:ring-[#FB45B4]" disabled={sendingEmail} />
+                  <button onClick={sendReport} disabled={sendingEmail || !email.trim()}
+                    className="px-6 py-3.5 bg-white text-[#5B23F6] hover:bg-[#E9E1FF] rounded-lg text-sm font-semibold transition disabled:opacity-50">
+                    {sendingEmail ? 'Sending...' : 'Send Report \u2192'}
+                  </button>
+                </div>
+                {emailError && <p className="text-red-300 text-xs mt-3">{emailError}</p>}
+                <p className="text-purple-300/70 text-[11px] mt-4">Free. No spam. Report link expires in 48 hours.</p>
+              </>) : (
+                <div className="fade-in">
+                  <div className="text-4xl mb-3">\u2705</div>
+                  <p className="text-xl font-bold" style={{ fontFamily: 'Sora, sans-serif' }}>Report sent to {email}</p>
+                  <p className="text-purple-200 text-sm mt-2">Check your inbox. Download link expires in 48 hours.</p>
+                </div>)}
+            </section>
+          </div>
+        )}
+
+        <footer className="text-center py-10 mt-10">
+          <div className="flex items-center justify-center gap-2 mb-2">
+            <div className="w-6 h-6 rounded-md bg-gradient-to-br from-[#5B23F6] to-[#FB45B4] flex items-center justify-center">
+              <span className="text-white text-[10px] font-bold">S</span>
+            </div>
+            <span className="text-sm font-semibold text-[#010619]" style={{ fontFamily: 'Sora, sans-serif' }}>Berry Check</span>
+          </div>
+          <p className="text-xs text-gray-400">by <a href="https://superberry.io" className="text-[#5B23F6] hover:text-[#FB45B4] transition">Superberry</a> \u2014 AI-powered marketing agency</p>
+        </footer>
+      </main>
+    </div>
+  );
 }
