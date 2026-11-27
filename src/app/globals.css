@@ -1,28 +1,36 @@
 @import "tailwindcss";
 
 :root {
-  --berry-purple: #7c3aed;
-  --berry-purple-dark: #6d28d9;
-  --berry-dark: #1a1a2e;
-  --berry-light: #f5f4f0;
-  --berry-card: #ffffff;
-  --berry-border: #e5e4e0;
-  --text-primary: #1a1a2e;
-  --text-secondary: #64748b;
-  --text-muted: #94a3b8;
-  --success: #0ca30c;
-  --warning: #eda100;
-  --danger: #e34948;
-  --info: #2a78d6;
+  --sb-purple: #5B23F6;
+  --sb-purple-dark: #4C17E5;
+  --sb-purple-light: #8A5CFF;
+  --sb-lavender: #E9E1FF;
+  --sb-pink: #FB45B4;
+  --sb-yellow: #FFD84D;
+  --sb-ink: #010619;
+  --sb-dark-card: #0d0d1a;
+  --sb-dark-card-alt: #141428;
+  --sb-bg: #f5f4f0;
+  --sb-white: #ffffff;
+  --success: #22c55e;
+  --warning: #eab308;
+  --danger: #ef4444;
+  --info: #3b82f6;
 }
 
 body {
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Inter', sans-serif;
-  background: var(--berry-light);
-  color: var(--text-primary);
+  font-family: 'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  background: var(--sb-bg);
+  color: var(--sb-ink);
   -webkit-font-smoothing: antialiased;
+  margin: 0;
 }
 
+h1, h2, h3, h4, h5, h6 {
+  font-family: 'Sora', sans-serif;
+}
+
+/* Score Ring Animation */
 @keyframes scoreReveal {
   from { stroke-dashoffset: 283; }
 }
@@ -30,23 +38,27 @@ body {
   animation: scoreReveal 1.5s ease-out forwards;
 }
 
+/* Category Cards */
 .category-card {
-  transition: all 0.2s ease;
+  transition: all 0.25s ease;
   cursor: pointer;
 }
 .category-card:hover {
-  border-color: var(--berry-purple);
-  box-shadow: 0 0 0 1px var(--berry-purple);
+  border-color: var(--sb-purple);
+  transform: translateY(-2px);
+  box-shadow: 0 4px 20px rgba(91, 35, 246, 0.15);
 }
 
+/* Issue Rows */
 .issue-row {
   transition: background 0.15s;
   cursor: pointer;
 }
 .issue-row:hover {
-  background: rgba(124, 58, 237, 0.04);
+  background: rgba(91, 35, 246, 0.04);
 }
 
+/* Bar Animation */
 @keyframes barGrow {
   from { width: 0; }
 }
@@ -54,26 +66,29 @@ body {
   animation: barGrow 0.8s ease-out forwards;
 }
 
+/* Fade In */
 @keyframes fadeIn {
-  from { opacity: 0; transform: translateY(12px); }
+  from { opacity: 0; transform: translateY(16px); }
   to { opacity: 1; transform: translateY(0); }
 }
 .fade-in {
-  animation: fadeIn 0.4s ease-out forwards;
+  animation: fadeIn 0.5s ease-out forwards;
 }
 
+/* Spinner */
 @keyframes spin {
   to { transform: rotate(360deg); }
 }
 .spinner {
-  width: 20px;
-  height: 20px;
-  border: 2.5px solid rgba(124, 58, 237, 0.2);
-  border-top-color: var(--berry-purple);
+  width: 28px;
+  height: 28px;
+  border: 3px solid rgba(91, 35, 246, 0.2);
+  border-top-color: var(--sb-purple);
   border-radius: 50%;
   animation: spin 0.7s linear infinite;
 }
 
+/* Crawl Pulse */
 @keyframes pulse {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.5; }
@@ -82,7 +97,71 @@ body {
   animation: pulse 1.5s ease-in-out infinite;
 }
 
+/* Purple Gradient Button */
+.btn-primary {
+  background: linear-gradient(135deg, var(--sb-purple) 0%, var(--sb-purple-dark) 100%);
+  color: white;
+  border: none;
+  border-radius: 8px;
+  font-family: 'Poppins', sans-serif;
+  font-weight: 500;
+  transition: all 0.25s ease;
+  cursor: pointer;
+}
+.btn-primary:hover {
+  background: linear-gradient(135deg, var(--sb-purple-light) 0%, var(--sb-purple) 100%);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 16px rgba(91, 35, 246, 0.3);
+}
+.btn-primary:disabled {
+  opacity: 0.5;
+  transform: none;
+  box-shadow: none;
+  cursor: default;
+}
+
+/* Outline Button */
+.btn-outline {
+  background: transparent;
+  color: var(--sb-purple);
+  border: 1.5px solid var(--sb-purple);
+  border-radius: 8px;
+  font-family: 'Poppins', sans-serif;
+  font-weight: 500;
+  transition: all 0.25s ease;
+  cursor: pointer;
+}
+.btn-outline:hover {
+  background: rgba(91, 35, 246, 0.06);
+}
+
+/* Dark Section */
+.dark-section {
+  background: var(--sb-ink);
+  color: white;
+}
+
+/* Dark Card */
+.dark-card {
+  background: var(--sb-dark-card);
+  border: 1px solid rgba(91, 35, 246, 0.15);
+  border-radius: 12px;
+}
+
+/* Purple Glow Ring */
+.glow-ring {
+  box-shadow: 0 0 0 4px rgba(91, 35, 246, 0.1);
+}
+
+/* Custom scrollbar */
 ::-webkit-scrollbar { width: 6px; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: #ccc; border-radius: 3px; }
 ::-webkit-scrollbar-thumb:hover { background: #aaa; }
+
+/* Focus Styles */
+input:focus {
+  outline: none;
+  border-color: var(--sb-purple) !important;
+  box-shadow: 0 0 0 3px rgba(91, 35, 246, 0.1);
+}
