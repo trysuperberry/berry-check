@@ -1,6 +1,12 @@
 'use client';
 
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
+
+declare global {
+  interface Window {
+    grecaptcha: any;
+  }
+}
 import type { SiteAudit, AuditCategory } from '@/lib/crawler';
 
 const CATEGORY_META: Record<AuditCategory, { label: string; icon: string }> = {
@@ -57,6 +63,26 @@ export default function BerryCheck() {
   const [competitorUrl, setCompetitorUrl] = useState('');
   const [competitorResult, setCompetitorResult] = useState<SiteAudit | null>(null);
   const [comparingCompetitor, setComparingCompetitor] = useState(false);
+  const [recaptchaToken, setRecaptchaToken] = useState('');
+
+  const recaptchaRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const renderRecaptcha = () => {
+      if (window.grecaptcha && recaptchaRef.current && recaptchaRef.current.childNodes.length === 0) {
+        window.grecaptcha.render(recaptchaRef.current, {
+          sitekey: '6LeXHiMuAAAAAD1fTWMyI2M5S1DM9YwCXNZmK2mX',
+          callback: (token: string) => setRecaptchaToken(token),
+          'expired-callback': () => setRecaptchaToken(''),
+          theme: 'dark',
+        });
+      }
+    };
+    const timer = setInterval(() => {
+      if (window.grecaptcha && window.grecaptcha.render) { renderRecaptcha(); clearInterval(timer); }
+    }, 500);
+    return () => clearInterval(timer);
+  }, []);
 
   const runAudit = useCallback(async () => {
     if (!url.trim()) return;
@@ -68,13 +94,13 @@ export default function BerryCheck() {
     const statusInterval = setInterval(() => { setCrawlStatus(messages[Math.min(msgIdx++, messages.length - 1)]); }, 3000);
     try {
       setCrawlStatus(messages[0]);
-      const response = await fetch('/api/audit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: url.trim(), mode, maxPages: 15 }) });
+      const response = await fetch('/api/audit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: url.trim(), mode, maxPages: 15, recaptchaToken }) });
       clearInterval(statusInterval);
       if (!response.ok) { const data = await response.json(); throw new Error(data.error || 'Audit failed'); }
       const data = await response.json(); setResult(data);
     } catch (err: unknown) { const message = err instanceof Error ? err.message : 'Something went wrong'; setError(message);
-    } finally { setLoading(false); setCrawlStatus(''); }
-  }, [url, mode]);
+    } finally { setLoading(false); setCrawlStatus(''); setRecaptchaToken(''); if (window.grecaptcha) try { window.grecaptcha.reset(); } catch(e) {} }
+  }, [url, mode, recaptchaToken]);
 
   const runCompetitorAudit = useCallback(async () => {
     if (!competitorUrl.trim()) return; setComparingCompetitor(true);
@@ -125,7 +151,7 @@ export default function BerryCheck() {
                 placeholder="Enter website URL (e.g. example.com)"
                 className="flex-1 px-5 py-3.5 rounded-lg bg-[#0d0d1a] border border-[#5B23F6]/30 text-white text-sm placeholder:text-gray-500 focus:border-[#5B23F6] focus:ring-2 focus:ring-[#5B23F6]/20"
                 style={{ fontFamily: 'Poppins, sans-serif' }} disabled={loading} />
-              <button onClick={runAudit} disabled={loading || !url.trim()} className="btn-primary px-7 py-3.5 text-sm whitespace-nowrap">
+              <button onClick={runAudit} disabled={loading || !url.trim() || !recaptchaToken} className="btn-primary px-7 py-3.5 text-sm whitespace-nowrap">
                 {loading ? 'Auditing...' : 'Run Audit'}
               </button>
             </div>
@@ -134,6 +160,7 @@ export default function BerryCheck() {
               <button onClick={() => setMode('page')} className={`px-5 py-2 rounded-lg text-xs font-medium transition ${mode === 'page' ? 'bg-[#5B23F6] text-white' : 'bg-transparent border border-gray-600 text-gray-400 hover:border-[#5B23F6] hover:text-white'}`}>Single Page</button>
               <span className="text-xs text-gray-500">Up to 15 pages free</span>
             </div>
+            <div ref={recaptchaRef} className="flex justify-center mt-4"></div>
           </div>
         </div>
       </section>
