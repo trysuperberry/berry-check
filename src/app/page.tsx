@@ -71,7 +71,7 @@ export default function BerryCheck() {
     const renderRecaptcha = () => {
       if (window.grecaptcha && recaptchaRef.current && recaptchaRef.current.childNodes.length === 0) {
         window.grecaptcha.render(recaptchaRef.current, {
-          sitekey: '6LeXHiMuAAAAAD1fTWMyI2M5S1DM9YwCXNZmK2mX',
+          sitekey: '6LcLjzUuAAAAAC43t-ozTmeAr_WqPD2ug0tYjyxd',
           callback: (token: string) => setRecaptchaToken(token),
           'expired-callback': () => setRecaptchaToken(''),
           theme: 'dark',
