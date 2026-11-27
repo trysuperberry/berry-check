@@ -106,8 +106,8 @@ export interface AIReadinessResult {
 }
 
 const USER_AGENT = 'BerryCheck/2.0 (https://superberry.io/berry-check)';
-const TIMEOUT = 15000;
-const CRAWL_DELAY = 500;
+const TIMEOUT = 5000;
+const CRAWL_DELAY = 200;
 
 async function fetchPage(url: string): Promise<{ html: string; status: number; redirectUrl?: string; loadTime: number }> {
   const start = Date.now();
