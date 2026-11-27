@@ -4,14 +4,14 @@ import { useState, useCallback } from 'react';
 import type { SiteAudit, AuditCategory } from '@/lib/crawler';
 
 const CATEGORY_META: Record<AuditCategory, { label: string; icon: string }> = {
-  'crawlability': { label: 'Crawlability', icon: 'Ã°ÂÂÂ·Ã¯Â¸Â' },
-  'meta-tags': { label: 'Meta Tags', icon: 'Ã°ÂÂÂ·Ã¯Â¸Â' },
-  'content': { label: 'Content', icon: 'Ã°ÂÂÂ' },
-  'links': { label: 'Links', icon: 'Ã°ÂÂÂ' },
-  'performance': { label: 'Performance', icon: 'Ã¢ÂÂ¡' },
-  'https': { label: 'HTTPS', icon: 'Ã°ÂÂÂ' },
-  'ai-readiness': { label: 'AI Readiness', icon: 'Ã°ÂÂ¤Â' },
-  'accessibility': { label: 'Accessibility', icon: 'Ã¢ÂÂ¿' },
+  'crawlability': { label: 'Crawlability', icon: '' },
+  'meta-tags': { label: 'Meta Tags', icon: '' },
+  'content': { label: 'Content', icon: '' },
+  'links': { label: 'Links', icon: '' },
+  'performance': { label: 'Performance', icon: '' },
+  'https': { label: 'HTTPS', icon: '' },
+  'ai-readiness': { label: 'AI Readiness', icon: '' },
+  'accessibility': { label: 'Accessibility', icon: '' },
 };
 
 function scoreColor(score: number): string {
@@ -109,7 +109,7 @@ export default function BerryCheck() {
             <a href="https://superberry.io/pricing/" className="text-sm text-gray-600 hover:text-[#5B23F6] transition" style={{ fontFamily: 'Poppins, sans-serif' }}>Pricing</a>
             <a href="https://superberry.io/blog/" className="text-sm text-gray-600 hover:text-[#5B23F6] transition" style={{ fontFamily: 'Poppins, sans-serif' }}>Resources</a>
           </nav>
-          <a href="https://superberry.io/contact/" className="btn-primary px-5 py-2.5 text-sm hidden md:inline-flex items-center gap-2">Get a Free Sample <span>→</span></a>
+          <a href="https://superberry.io/contact/" className="btn-primary px-5 py-2.5 text-sm hidden md:inline-flex items-center gap-2">Get a Free Sample<span></span></a>
         </div>
       </header>
 
@@ -126,7 +126,7 @@ export default function BerryCheck() {
                 className="flex-1 px-5 py-3.5 rounded-lg bg-[#0d0d1a] border border-[#5B23F6]/30 text-white text-sm placeholder:text-gray-500 focus:border-[#5B23F6] focus:ring-2 focus:ring-[#5B23F6]/20"
                 style={{ fontFamily: 'Poppins, sans-serif' }} disabled={loading} />
               <button onClick={runAudit} disabled={loading || !url.trim()} className="btn-primary px-7 py-3.5 text-sm whitespace-nowrap">
-                {loading ? 'Auditing...' : 'Run Audit â'}
+                {loading ? 'Auditing...' : 'Run Audit'}
               </button>
             </div>
             <div className="flex items-center gap-3 justify-center">
@@ -153,7 +153,6 @@ export default function BerryCheck() {
           <div className="space-y-8 fade-in">
             <section className="bg-[#010619] rounded-2xl p-8 text-white">
               <div className="flex items-center gap-2 text-sm text-gray-400 mb-6" style={{ fontFamily: 'Poppins, sans-serif' }}>
-                <span>ð</span>
                 <span className="font-medium text-white">{result.url.replace(/^https?:\/\//, '')}</span>
                 <span className="ml-3 px-2 py-0.5 rounded bg-[#5B23F6]/20 text-[#8A5CFF] text-xs">{result.pagesCrawled} pages crawled</span>
                 <span className="ml-auto text-xs text-gray-500">Audited just now</span>
@@ -192,7 +191,7 @@ export default function BerryCheck() {
                       <div className={`text-2xl font-bold mt-1 ${scoreColor(score)}`} style={{ fontFamily: 'Sora, sans-serif' }}>{score}</div>
                       <div className="h-1.5 bg-gray-100 rounded-full mt-2"><div className={`h-1.5 rounded-full bar-animated ${scoreBg(score)}`} style={{ width: `${score}%` }} /></div>
                       <div className="text-[11px] text-[#5B23F6] mt-2 font-medium">
-                        {errors > 0 && `${errors} error${errors > 1 ? 's' : ''}`}{errors > 0 && warnings > 0 && ', '}{warnings > 0 && `${warnings} warning${warnings > 1 ? 's' : ''}`}{errors === 0 && warnings === 0 && 'â All good'}
+                        {errors > 0 && `${errors} error${errors > 1 ? 's' : ''}`}{errors > 0 && warnings > 0 && ', '}{warnings > 0 && `${warnings} warning${warnings > 1 ? 's' : ''}`}{errors === 0 && warnings === 0 && 'All good'}
                       </div>
                     </div>);
                 })}
@@ -249,7 +248,7 @@ export default function BerryCheck() {
 
             <section className="bg-[#010619] rounded-2xl p-7 text-white">
               <div className="flex items-center gap-2.5 mb-1">
-                <span className="text-lg">ð¤</span>
+                
                 <h2 className="text-lg font-bold" style={{ fontFamily: 'Sora, sans-serif' }}>AI SEARCH READINESS</h2>
                 <span className={`ml-auto text-xl font-bold ${scoreColor(result.aiReadiness.score)}`}>{result.aiReadiness.score}/100</span>
               </div>
@@ -257,7 +256,7 @@ export default function BerryCheck() {
               <div className="grid grid-cols-2 gap-3">
                 {result.aiReadiness.checks.map((check, i) => (
                   <div key={i} className="dark-card p-3 flex items-center gap-2.5 text-xs">
-                    <span className={`text-sm ${check.passed ? 'text-[#22c55e]' : 'text-red-400'}`}>{check.passed ? 'â' : 'â'}</span>
+                    <span className={`text-sm ${check.passed ? 'Yes' : 'No'}`}>{check.passed ? 'Yes' : 'No'}</span>
                     <span className="text-gray-300">{check.name}</span>
                   </div>))}
               </div>
@@ -270,7 +269,7 @@ export default function BerryCheck() {
                 {result.socialPresence.platforms.map((p, i) => (
                   <div key={i} className="border border-gray-200 rounded-xl p-4 hover:border-[#5B23F6]/30 transition">
                     <div className="text-sm font-semibold text-[#010619]" style={{ fontFamily: 'Sora, sans-serif' }}>{p.name}</div>
-                    <span className={`inline-flex items-center gap-1 text-[11px] px-2.5 py-0.5 rounded-md mt-2 font-medium ${p.found ? 'bg-[#22c55e]/10 text-[#22c55e]' : 'bg-red-500/10 text-red-400'}`}>{p.found ? 'â Found' : 'â Not found'}</span>
+                    <span className={`inline-flex items-center gap-1 text-[11px] px-2.5 py-0.5 rounded-md mt-2 font-medium ${p.found ? 'bg-[#22c55e]/10 text-[#22c55e]' : 'bg-red-500/10 text-red-400'}`}>{p.found ? 'Found' : 'Not found'}</span>
                     <div className="text-[11px] text-gray-400 mt-1.5">Link: {p.linkOnSite ? 'Yes' : 'No'} | Tags: {p.metaTags ? 'Yes' : 'No'}</div>
                   </div>))}
               </div>
@@ -282,20 +281,20 @@ export default function BerryCheck() {
                 <div>
                   <div className="flex items-center gap-2 mb-3">
                     <span className="text-sm font-semibold text-[#010619]">robots.txt</span>
-                    <span className={`text-[11px] px-2.5 py-0.5 rounded-md font-medium ${result.robotsTxt.found ? 'bg-[#22c55e]/10 text-[#22c55e]' : 'bg-red-500/10 text-red-400'}`}>{result.robotsTxt.found ? 'â Found' : 'â Not found'}</span>
+                    <span className={`text-[11px] px-2.5 py-0.5 rounded-md font-medium ${result.robotsTxt.found ? 'Found' : 'Not found'}`}>{result.robotsTxt.found ? 'Found' : 'Not found'}</span>
                   </div>
                   {result.robotsTxt.found && (<>
                     <pre className="bg-[#010619] text-gray-300 rounded-xl p-4 text-xs overflow-x-auto max-h-32 font-mono leading-relaxed">{result.robotsTxt.content.substring(0, 500)}</pre>
                     <div className="mt-3 space-y-1.5 text-xs">
-                      <div className="flex items-center gap-2"><span className={result.robotsTxt.hasSitemapRef ? 'text-[#22c55e]' : 'text-red-400'}>{result.robotsTxt.hasSitemapRef ? 'â' : 'â'}</span>Sitemap reference</div>
-                      <div className="flex items-center gap-2"><span className={result.robotsTxt.googleBotAllowed ? 'text-[#22c55e]' : 'text-red-400'}>{result.robotsTxt.googleBotAllowed ? 'â' : 'â'}</span>Googlebot allowed</div>
-                      <div className="flex items-center gap-2"><span className={result.robotsTxt.aiBotRules ? 'text-[#22c55e]' : 'text-red-400'}>{result.robotsTxt.aiBotRules ? 'â' : 'â'}</span>AI bot rules</div>
+                      <div className="flex items-center gap-2"><span className={result.robotsTxt.hasSitemapRef ? 'Yes' : 'No'}>{result.robotsTxt.hasSitemapRef ? 'Yes' : 'No'}</span>Sitemap reference</div>
+                      <div className="flex items-center gap-2"><span className={result.robotsTxt.googleBotAllowed ? 'Yes' : 'No'}>{result.robotsTxt.googleBotAllowed ? 'Yes' : 'No'}</span>Googlebot allowed</div>
+                      <div className="flex items-center gap-2"><span className={result.robotsTxt.aiBotRules ? 'Yes' : 'No'}>{result.robotsTxt.aiBotRules ? 'Yes' : 'No'}</span>AI bot rules</div>
                     </div></>)}
                 </div>
                 <div>
                   <div className="flex items-center gap-2 mb-3">
                     <span className="text-sm font-semibold text-[#010619]">sitemap.xml</span>
-                    <span className={`text-[11px] px-2.5 py-0.5 rounded-md font-medium ${result.sitemap.found ? 'bg-[#22c55e]/10 text-[#22c55e]' : 'bg-red-500/10 text-red-400'}`}>{result.sitemap.found ? 'â Found' : 'â Not found'}</span>
+                    <span className={`text-[11px] px-2.5 py-0.5 rounded-md font-medium ${result.sitemap.found ? 'Found' : 'Not found'}`}>{result.sitemap.found ? 'Found' : 'Not found'}</span>
                   </div>
                   {result.sitemap.found && (<>
                     <div className="grid grid-cols-2 gap-2 mb-3">
@@ -305,8 +304,8 @@ export default function BerryCheck() {
                       <div className="bg-[#010619] rounded-xl p-3 text-center"><div className="text-lg font-bold text-yellow-400">{result.sitemap.redirectUrls}</div><div className="text-[11px] text-gray-400">Redirects</div></div>
                     </div>
                     <div className="space-y-1.5 text-xs">
-                      <div className="flex items-center gap-2"><span className={result.sitemap.isValidXml ? 'text-[#22c55e]' : 'text-red-400'}>{result.sitemap.isValidXml ? 'â' : 'â'}</span>Valid XML</div>
-                      <div className="flex items-center gap-2"><span className={result.sitemap.hasLastmod ? 'text-[#22c55e]' : 'text-red-400'}>{result.sitemap.hasLastmod ? 'â' : 'â'}</span>Lastmod dates</div>
+                      <div className="flex items-center gap-2"><span className={result.sitemap.isValidXml ? 'Yes' : 'No'}>{result.sitemap.isValidXml ? 'Yes' : 'No'}</span>Valid XML</div>
+                      <div className="flex items-center gap-2"><span className={result.sitemap.hasLastmod ? 'Yes' : 'No'}>{result.sitemap.hasLastmod ? 'Yes' : 'No'}</span>Lastmod dates</div>
                     </div></>)}
                 </div>
               </div>
@@ -335,7 +334,7 @@ export default function BerryCheck() {
                 <input type="text" value={competitorUrl} onChange={e => setCompetitorUrl(e.target.value)} placeholder="Enter competitor URL"
                   className="flex-1 px-4 py-3 rounded-lg border border-gray-200 text-sm focus:border-[#5B23F6] focus:ring-2 focus:ring-[#5B23F6]/10" disabled={comparingCompetitor} />
                 <button onClick={runCompetitorAudit} disabled={comparingCompetitor || !competitorUrl.trim()} className="btn-primary px-6 py-3 text-sm">
-                  {comparingCompetitor ? 'Comparing...' : 'Compare â'}
+                  {comparingCompetitor ? 'Comparing...' : 'Compare'}
                 </button>
               </div>
               {competitorResult && (
@@ -372,14 +371,14 @@ export default function BerryCheck() {
                     className="flex-1 px-5 py-3.5 rounded-lg text-sm text-gray-900 bg-white border-0 focus:ring-2 focus:ring-[#FB45B4]" disabled={sendingEmail} />
                   <button onClick={sendReport} disabled={sendingEmail || !email.trim()}
                     className="px-6 py-3.5 bg-white text-[#5B23F6] hover:bg-[#E9E1FF] rounded-lg text-sm font-semibold transition disabled:opacity-50">
-                    {sendingEmail ? 'Sending...' : 'Send Report â'}
+                    {sendingEmail ? 'Sending...' : 'Send Report'}
                   </button>
                 </div>
                 {emailError && <p className="text-red-300 text-xs mt-3">{emailError}</p>}
                 <p className="text-purple-300/70 text-[11px] mt-4">Free. No spam. Report link expires in 48 hours.</p>
               </>) : (
                 <div className="fade-in">
-                  <div className="text-4xl mb-3">â</div>
+                  <div className="text-4xl mb-3"></div>
                   <p className="text-xl font-bold" style={{ fontFamily: 'Sora, sans-serif' }}>Report sent to {email}</p>
                   <p className="text-purple-200 text-sm mt-2">Check your inbox. Download link expires in 48 hours.</p>
                 </div>)}
@@ -396,7 +395,7 @@ export default function BerryCheck() {
                   <p className="text-gray-400 text-sm" style={{ fontFamily: 'Poppins, sans-serif' }}>Comprehensive audit across 8 categories, 50+ individual checks</p>
                 </div>
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                  {[{icon:'🕷️',t:'Crawlability',d:'Robots.txt, sitemap, indexing'},{icon:'🏷️',t:'Meta Tags',d:'Titles, descriptions, Open Graph'},{icon:'📄',t:'Content Quality',d:'Word count, headings, readability'},{icon:'🔗',t:'Links',d:'Broken links, internal linking'},{icon:'⚡',t:'Performance',d:'Load time, page size, resources'},{icon:'🔒',t:'HTTPS Security',d:'SSL, mixed content, redirects'},{icon:'🤖',t:'AI Readiness',d:'Schema, structured data, AEO'},{icon:'♿',t:'Accessibility',d:'Alt tags, contrast, ARIA'}].map((item,i) => (
+                  {[{icon:'',t:'Crawlability',d:'Robots.txt, sitemap, indexing'},{icon:'',t:'Meta Tags',d:'Titles, descriptions, Open Graph'},{icon:'',t:'Content Quality',d:'Word count, headings, readability'},{icon:'',t:'Links',d:'Broken links, internal linking'},{icon:'',t:'Performance',d:'Load time, page size, resources'},{icon:'',t:'HTTPS Security',d:'SSL, mixed content, redirects'},{icon:'',t:'AI Readiness',d:'Schema, structured data, AEO'},{icon:'',t:'Accessibility',d:'Alt tags, contrast, ARIA'}].map((item,i) => (
                     <div key={i} className="bg-white rounded-xl border border-gray-200 p-5 hover:border-[#5B23F6]/30 hover:shadow-sm transition">
                       <div className="text-2xl mb-2">{item.icon}</div>
                       <div className="font-semibold text-sm text-[#010619] mb-1" style={{ fontFamily: 'Sora, sans-serif' }}>{item.t}</div>
@@ -408,7 +407,7 @@ export default function BerryCheck() {
                   <h3 className="text-xl font-bold mb-3" style={{ fontFamily: 'Sora, sans-serif' }}>NEED A FULL MARKETING AUDIT?</h3>
                   <p className="text-gray-400 text-sm mb-6 max-w-md mx-auto" style={{ fontFamily: 'Poppins, sans-serif' }}>Berry Check is a free tool by Superberry. For a complete marketing review with strategy recommendations, talk to our team.</p>
                   <div className="flex gap-3 justify-center">
-                    <a href="https://superberry.io/contact/" className="btn-primary px-6 py-3 text-sm">Get a Free Sample →</a>
+                    <a href="https://superberry.io/contact/" className="btn-primary px-6 py-3 text-sm">Get a Free Sample</a>
                     <a href="https://superberry.io/pricing/" className="btn-outline px-6 py-3 text-sm text-white border-white/30 hover:bg-white/10">View Pricing</a>
                   </div>
                 </div>
@@ -455,7 +454,7 @@ export default function BerryCheck() {
               </div>
             </div>
             <div className="border-t border-gray-800 pt-6 flex flex-col md:flex-row items-center justify-between gap-4">
-              <p className="text-xs text-gray-500" style={{ fontFamily: 'Poppins, sans-serif' }}>© 2026 Superberry. All rights reserved.</p>
+              <p className="text-xs text-gray-500" style={{ fontFamily: 'Poppins, sans-serif' }}>(c) 2026 Superberry. All rights reserved.</p>
               <div className="flex gap-4">
                 <a href="https://superberry.io/privacy/" className="text-xs text-gray-500 hover:text-gray-300 transition">Privacy</a>
                 <a href="https://superberry.io/terms/" className="text-xs text-gray-500 hover:text-gray-300 transition">Terms</a>
