@@ -165,3 +165,91 @@ input:focus {
   border-color: var(--sb-purple) !important;
   box-shadow: 0 0 0 3px rgba(91, 35, 246, 0.1);
 }
+
+/* ===== RESPONSIVE STYLES ===== */
+
+/* Mobile Menu Button */
+.mobile-menu-btn {
+  display: none;
+  background: none;
+  border: none;
+  color: white;
+  cursor: pointer;
+  padding: 8px;
+}
+
+/* Tablet (max 768px) */
+@media (max-width: 768px) {
+  .mobile-menu-btn {
+    display: block;
+  }
+
+  h1 {
+    font-size: 1.75rem !important;
+    line-height: 1.2;
+  }
+
+  h2 {
+    font-size: 1.35rem !important;
+  }
+
+  h3 {
+    font-size: 1.1rem !important;
+  }
+
+  /* Tables responsive */
+  table {
+    display: block;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    font-size: 0.8rem;
+  }
+
+  /* Score ring smaller on tablet */
+  svg[viewBox="0 0 120 120"] {
+    width: 100px;
+    height: 100px;
+  }
+}
+
+/* Mobile (max 640px) */
+@media (max-width: 640px) {
+  h1 {
+    font-size: 1.5rem !important;
+    line-height: 1.2;
+  }
+
+  h2 {
+    font-size: 1.2rem !important;
+  }
+
+  /* Reduce section padding */
+  section, .dark-section {
+    padding-left: 1rem;
+    padding-right: 1rem;
+  }
+
+  /* Score ring smaller on mobile */
+  svg[viewBox="0 0 120 120"] {
+    width: 80px;
+    height: 80px;
+  }
+
+  /* reCAPTCHA scale on small screens */
+  .g-recaptcha {
+    transform: scale(0.85);
+    transform-origin: center;
+  }
+}
+
+/* Small phones (max 400px) */
+@media (max-width: 400px) {
+  h1 {
+    font-size: 1.25rem !important;
+  }
+
+  .g-recaptcha {
+    transform: scale(0.77);
+    transform-origin: center;
+  }
+}
