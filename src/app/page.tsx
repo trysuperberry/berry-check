@@ -122,7 +122,7 @@ export default function BerryCheck() {
   return (
     <div className="min-h-screen bg-[#f5f4f0]">
       <header className="bg-white border-b border-gray-100 sticky top-0 z-50">
-        <div className="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between">
+        <div className="max-w-6xl mx-auto px-3 sm:px-4 py-3 flex items-center justify-between">
           <a href="https://superberry.io" className="flex items-center gap-2">
             <div className="w-9 h-9 rounded-lg bg-gradient-to-br from-[#5B23F6] to-[#7c3aed] flex items-center justify-center shadow-sm">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="8" r="3" fill="white"/><circle cx="8" cy="14" r="3" fill="white"/><circle cx="16" cy="14" r="3" fill="white"/><path d="M12 4V2M14 3L15 1" stroke="white" strokeWidth="1.5" strokeLinecap="round"/></svg>
@@ -136,26 +136,27 @@ export default function BerryCheck() {
             <a href="https://superberry.io/blog/" className="text-sm text-gray-600 hover:text-[#5B23F6] transition" style={{ fontFamily: 'Poppins, sans-serif' }}>Resources</a>
           </nav>
           <a href="https://superberry.io/contact/" className="btn-primary px-5 py-2.5 text-sm hidden md:inline-flex items-center gap-2">Get a Free Sample<span></span></a>
+          <a href="https://audit.superberry.io" className="md:hidden btn-primary px-4 py-2 text-xs rounded-lg">Free Audit</a>
         </div>
       </header>
 
       <section className="bg-[#010619] pb-16 pt-12">
-        <div className="max-w-3xl mx-auto px-4 text-center">
-          <h1 className="text-white mb-3" style={{ fontFamily: 'Sora, sans-serif', fontSize: '2.5rem', fontWeight: 800, lineHeight: 1.1 }}>
+        <div className="max-w-3xl mx-auto px-4 sm:px-6 text-center">
+          <h1 className="text-white mb-3 text-2xl sm:text-3xl md:text-4xl" style={{ fontFamily: 'Sora, sans-serif', fontWeight: 800, lineHeight: 1.1 }}>
             FREE WEBSITE <span className="text-[#5B23F6]">AUDIT.</span>
           </h1>
           <p className="text-gray-400 text-sm mb-8 max-w-lg mx-auto" style={{ fontFamily: 'Poppins, sans-serif' }}>50+ checks across SEO, performance, content, links, and AI search readiness. Powered by Superberry.</p>
           <div className="max-w-2xl mx-auto">
-            <div className="flex gap-2 mb-4">
+            <div className="flex flex-col sm:flex-row gap-2 mb-4">
               <input type="text" value={url} onChange={e => setUrl(e.target.value)} onKeyDown={e => e.key === 'Enter' && runAudit()}
                 placeholder="Enter website URL (e.g. example.com)"
                 className="flex-1 px-5 py-3.5 rounded-lg bg-[#0d0d1a] border border-[#5B23F6]/30 text-white text-sm placeholder:text-gray-500 focus:border-[#5B23F6] focus:ring-2 focus:ring-[#5B23F6]/20"
                 style={{ fontFamily: 'Poppins, sans-serif' }} disabled={loading} />
-              <button onClick={runAudit} disabled={loading || !url.trim() || !recaptchaToken} className="btn-primary px-7 py-3.5 text-sm whitespace-nowrap">
+              <button onClick={runAudit} disabled={loading || !url.trim() || !recaptchaToken} className="btn-primary px-7 py-3.5 text-sm whitespace-nowrap w-full sm:w-auto">
                 {loading ? 'Auditing...' : 'Run Audit'}
               </button>
             </div>
-            <div className="flex items-center gap-3 justify-center">
+            <div className="flex flex-wrap items-center gap-3 justify-center">
               <button onClick={() => setMode('site')} className={`px-5 py-2 rounded-lg text-xs font-medium transition ${mode === 'site' ? 'bg-[#5B23F6] text-white' : 'bg-transparent border border-gray-600 text-gray-400 hover:border-[#5B23F6] hover:text-white'}`}>Whole Site</button>
               <button onClick={() => setMode('page')} className={`px-5 py-2 rounded-lg text-xs font-medium transition ${mode === 'page' ? 'bg-[#5B23F6] text-white' : 'bg-transparent border border-gray-600 text-gray-400 hover:border-[#5B23F6] hover:text-white'}`}>Single Page</button>
               <span className="text-xs text-gray-500">Up to 15 pages free</span>
@@ -165,9 +166,9 @@ export default function BerryCheck() {
         </div>
       </section>
 
-      <main className="max-w-5xl mx-auto px-4 py-10">
+      <main className="max-w-5xl mx-auto px-4 sm:px-6 py-10">
         {loading && (
-          <section className="text-center py-20 fade-in">
+          <section className="text-center py-10 md:py-20 fade-in">
             <div className="spinner mx-auto mb-5" />
             <p className="text-sm text-[#5B23F6] font-medium crawl-pulse" style={{ fontFamily: 'Sora, sans-serif' }}>{crawlStatus}</p>
             <p className="text-xs text-gray-400 mt-2" style={{ fontFamily: 'Poppins, sans-serif' }}>This may take a few minutes for larger sites</p>
@@ -193,11 +194,11 @@ export default function BerryCheck() {
                     <text x="65" y="78" textAnchor="middle" fill="#8A5CFF" fontSize="11" fontFamily="Poppins, sans-serif">Berry Score</text>
                   </svg>
                 </div>
-                <div className="flex-1 grid grid-cols-4 gap-3">
-                  <div className="dark-card p-4 text-center"><div className="text-2xl font-bold text-red-400" style={{ fontFamily: 'Sora, sans-serif' }}>{result.summary.errors}</div><div className="text-xs text-red-400/70 mt-1">Errors</div></div>
-                  <div className="dark-card p-4 text-center"><div className="text-2xl font-bold text-yellow-400" style={{ fontFamily: 'Sora, sans-serif' }}>{result.summary.warnings}</div><div className="text-xs text-yellow-400/70 mt-1">Warnings</div></div>
-                  <div className="dark-card p-4 text-center"><div className="text-2xl font-bold text-blue-400" style={{ fontFamily: 'Sora, sans-serif' }}>{result.summary.notices}</div><div className="text-xs text-blue-400/70 mt-1">Notices</div></div>
-                  <div className="dark-card p-4 text-center"><div className="text-2xl font-bold text-[#22c55e]" style={{ fontFamily: 'Sora, sans-serif' }}>{result.summary.passed}</div><div className="text-xs text-[#22c55e]/70 mt-1">Passed</div></div>
+                <div className="flex-1 grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <div className="dark-card p-4 text-center"><div className="text-xl sm:text-2xl font-bold text-red-400" style={{ fontFamily: 'Sora, sans-serif' }}>{result.summary.errors}</div><div className="text-xs text-red-400/70 mt-1">Errors</div></div>
+                  <div className="dark-card p-4 text-center"><div className="text-xl sm:text-2xl font-bold text-yellow-400" style={{ fontFamily: 'Sora, sans-serif' }}>{result.summary.warnings}</div><div className="text-xs text-yellow-400/70 mt-1">Warnings</div></div>
+                  <div className="dark-card p-4 text-center"><div className="text-xl sm:text-2xl font-bold text-blue-400" style={{ fontFamily: 'Sora, sans-serif' }}>{result.summary.notices}</div><div className="text-xs text-blue-400/70 mt-1">Notices</div></div>
+                  <div className="dark-card p-4 text-center"><div className="text-xl sm:text-2xl font-bold text-[#22c55e]" style={{ fontFamily: 'Sora, sans-serif' }}>{result.summary.passed}</div><div className="text-xs text-[#22c55e]/70 mt-1">Passed</div></div>
                 </div>
               </div>
             </section>
@@ -263,10 +264,10 @@ export default function BerryCheck() {
                         <div className="text-xs text-gray-600 mb-3 p-3 bg-white rounded-lg border border-gray-200">
                           <strong className="font-semibold text-[#010619]">How to fix:</strong> {issue.howToFix}
                         </div>
-                        <table className="w-full text-xs"><thead><tr className="text-gray-500 border-b"><th className="text-left py-1.5 font-medium">Affected URL</th></tr></thead>
+                        <div className="overflow-x-auto"><table className="w-full text-xs min-w-[400px]"><thead><tr className="text-gray-500 border-b"><th className="text-left py-1.5 font-medium">Affected URL</th></tr></thead>
                           <tbody>{issue.affectedPages.slice(0, 10).map((pageUrl, j) => (<tr key={j} className="border-b border-gray-100"><td className="py-2 text-[#5B23F6] truncate max-w-md">{pageUrl.replace(result.url, '')}</td></tr>))}
                             {issue.affectedPages.length > 10 && <tr><td className="py-2 text-gray-400 text-center">+ {issue.affectedPages.length - 10} more</td></tr>}
-                          </tbody></table>
+                          </tbody></table></div>
                       </div>
                     )}
                   </div>))}
@@ -280,7 +281,7 @@ export default function BerryCheck() {
                 <span className={`ml-auto text-xl font-bold ${scoreColor(result.aiReadiness.score)}`}>{result.aiReadiness.score}/100</span>
               </div>
               <p className="text-xs text-gray-400 mb-6">How well your site is optimized for ChatGPT, Perplexity, Gemini, and AI Overviews</p>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {result.aiReadiness.checks.map((check, i) => (
                   <div key={i} className="dark-card p-3 flex items-center gap-2.5 text-xs">
                     <span className={`text-sm ${check.passed ? 'Yes' : 'No'}`}>{check.passed ? 'Yes' : 'No'}</span>
@@ -324,7 +325,7 @@ export default function BerryCheck() {
                     <span className={`text-[11px] px-2.5 py-0.5 rounded-md font-medium ${result.sitemap.found ? 'Found' : 'Not found'}`}>{result.sitemap.found ? 'Found' : 'Not found'}</span>
                   </div>
                   {result.sitemap.found && (<>
-                    <div className="grid grid-cols-2 gap-2 mb-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-3">
                       <div className="bg-[#010619] rounded-xl p-3 text-center"><div className="text-lg font-bold text-white">{result.sitemap.totalUrls}</div><div className="text-[11px] text-gray-400">Total URLs</div></div>
                       <div className="bg-[#010619] rounded-xl p-3 text-center"><div className="text-lg font-bold text-[#22c55e]">{result.sitemap.validUrls}</div><div className="text-[11px] text-gray-400">Valid</div></div>
                       <div className="bg-[#010619] rounded-xl p-3 text-center"><div className="text-lg font-bold text-red-400">{result.sitemap.brokenUrls}</div><div className="text-[11px] text-gray-400">Broken</div></div>
@@ -390,7 +391,7 @@ export default function BerryCheck() {
             </section>
 
             <section className="bg-gradient-to-br from-[#5B23F6] to-[#4C17E5] rounded-2xl p-10 text-center text-white">
-              <h2 className="text-2xl font-bold mb-2" style={{ fontFamily: 'Sora, sans-serif' }}>GET YOUR FULL PDF REPORT</h2>
+              <h2 className="text-xl sm:text-2xl font-bold mb-2" style={{ fontFamily: 'Sora, sans-serif' }}>GET YOUR FULL PDF REPORT</h2>
               <p className="text-purple-200 text-sm mb-7">Enter your email to receive the complete audit with actionable fixes</p>
               {!emailSent ? (<>
                 <div className="flex gap-2 max-w-md mx-auto">
@@ -405,7 +406,7 @@ export default function BerryCheck() {
                 <p className="text-purple-300/70 text-[11px] mt-4">Free. No spam. Report link expires in 48 hours.</p>
               </>) : (
                 <div className="fade-in">
-                  <div className="text-4xl mb-3"></div>
+                  <div className="text-2xl sm:text-3xl md:text-4xl mb-3"></div>
                   <p className="text-xl font-bold" style={{ fontFamily: 'Sora, sans-serif' }}>Report sent to {email}</p>
                   <p className="text-purple-200 text-sm mt-2">Check your inbox. Download link expires in 48 hours.</p>
                 </div>)}
@@ -418,7 +419,7 @@ export default function BerryCheck() {
             {!result && !loading && (
               <div className="mt-8 space-y-12">
                 <div className="text-center">
-                  <h2 className="text-2xl font-bold text-[#010619] mb-2" style={{ fontFamily: 'Sora, sans-serif' }}>WHAT BERRY CHECK ANALYZES</h2>
+                  <h2 className="text-xl sm:text-2xl font-bold text-[#010619] mb-2" style={{ fontFamily: 'Sora, sans-serif' }}>WHAT BERRY CHECK ANALYZES</h2>
                   <p className="text-gray-400 text-sm" style={{ fontFamily: 'Poppins, sans-serif' }}>Comprehensive audit across 8 categories, 50+ individual checks</p>
                 </div>
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
@@ -433,7 +434,7 @@ export default function BerryCheck() {
                 <div className="bg-[#010619] rounded-2xl p-8 md:p-12 text-center text-white">
                   <h3 className="text-xl font-bold mb-3" style={{ fontFamily: 'Sora, sans-serif' }}>NEED A FULL MARKETING AUDIT?</h3>
                   <p className="text-gray-400 text-sm mb-6 max-w-md mx-auto" style={{ fontFamily: 'Poppins, sans-serif' }}>Berry Check is a free tool by Superberry. For a complete marketing review with strategy recommendations, talk to our team.</p>
-                  <div className="flex gap-3 justify-center">
+                  <div className="flex flex-col sm:flex-row gap-3 justify-center items-center">
                     <a href="https://superberry.io/contact/" className="btn-primary px-6 py-3 text-sm">Get a Free Sample</a>
                     <a href="https://superberry.io/pricing/" className="btn-outline px-6 py-3 text-sm text-white border-white/30 hover:bg-white/10">View Pricing</a>
                   </div>
@@ -442,8 +443,8 @@ export default function BerryCheck() {
             )}
 
         <footer className="bg-[#010619] text-white mt-16">
-          <div className="max-w-6xl mx-auto px-4 py-12">
-            <div className="grid md:grid-cols-4 gap-8 mb-10">
+          <div className="max-w-6xl mx-auto px-4 py-8 md:py-12">
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-6 sm:gap-8 mb-10">
               <div>
                 <div className="flex items-center gap-2 mb-4">
                   <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-[#5B23F6] to-[#7c3aed] flex items-center justify-center">
