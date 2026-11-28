@@ -60,6 +60,148 @@ h1, h2, h3, h4, h5, h6 {
 
 /* Bar Animation */
 @keyframes barGrow {
+
+/* ===== MOBILE OVERRIDES FOR ALL SECTIONS ===== */
+
+/* Force all containers to respect viewport width */
+@media (max-width: 768px) {
+  * {
+    max-width: 100vw;
+    box-sizing: border-box;
+  }
+
+  body {
+    overflow-x: hidden;
+  }
+
+  /* All buttons: reduce padding, fit width */
+  .btn-primary, .btn-outline {
+    padding: 10px 16px;
+    font-size: 0.8rem;
+    width: 100%;
+    text-align: center;
+  }
+
+  /* Competitor input row */
+  input[type="text"], input[type="url"], input[type="email"] {
+    width: 100% !important;
+    min-width: 0 !important;
+    font-size: 14px;
+  }
+
+  /* Pre/code blocks overflow */
+  pre, code {
+    overflow-x: auto;
+    white-space: pre-wrap;
+    word-break: break-all;
+    max-width: 100%;
+    font-size: 0.7rem;
+  }
+
+  /* Score cards smaller */
+  .dark-card {
+    padding: 12px;
+  }
+
+  /* Any flex row that could overflow - allow wrapping */
+  [class*="flex"][class*="gap-"] {
+    flex-wrap: wrap;
+  }
+
+  /* Any grid that uses fixed columns */
+  [class*="grid-cols-3"] {
+    grid-template-columns: repeat(2, 1fr) !important;
+  }
+
+  [class*="grid-cols-4"]:not([class*="md:grid-cols-4"]) {
+    grid-template-columns: repeat(2, 1fr) !important;
+  }
+
+  /* Tables must scroll */
+  table {
+    display: block;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    min-width: 100%;
+  }
+
+  thead, tbody, tr {
+    min-width: 100%;
+  }
+
+  /* Bar charts in competitor section */
+  [style*="width:"][style*="%"] {
+    min-width: 20px;
+  }
+
+  /* Section max-widths */
+  [class*="max-w-"] {
+    max-width: 100% !important;
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+
+  /* Footer grid */
+  footer [class*="grid"] {
+    grid-template-columns: 1fr 1fr !important;
+    gap: 16px;
+  }
+
+  /* Score ring */
+  svg {
+    max-width: 100%;
+    height: auto;
+  }
+}
+
+/* Small phones */
+@media (max-width: 480px) {
+  .btn-primary, .btn-outline {
+    padding: 8px 12px;
+    font-size: 0.75rem;
+  }
+
+  h1 {
+    font-size: 1.3rem !important;
+  }
+
+  h2 {
+    font-size: 1.1rem !important;
+  }
+
+  h3 {
+    font-size: 0.95rem !important;
+  }
+
+  /* Stack grids to single column on very small screens */
+  [class*="grid-cols-2"] {
+    grid-template-columns: 1fr !important;
+  }
+
+  footer [class*="grid"] {
+    grid-template-columns: 1fr !important;
+  }
+
+  /* Category cards */
+  .category-card {
+    padding: 10px;
+  }
+
+  /* Reduce gap */
+  [class*="gap-8"] {
+    gap: 16px !important;
+  }
+
+  [class*="gap-6"] {
+    gap: 12px !important;
+  }
+
+  /* Section vertical padding */
+  section, .dark-section {
+    padding-top: 24px !important;
+    padding-bottom: 24px !important;
+  }
+}
   from { width: 0; }
 }
 .bar-animated {
