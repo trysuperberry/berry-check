@@ -105,7 +105,26 @@ export interface AIReadinessResult {
   checks: { name: string; passed: boolean; detail: string }[];
 }
 
-const USER_AGENT = 'BerryCheck/2.0 (https://superberry.io/berry-check)';
+const USER_AGENT = 'BerryCheck/1.0 (+https://audit.superberry.io)';
+
+// Collect every @type in JSON-LD, including @graph arrays and nested objects
+function schemaTypes(data: unknown, out: Set<string> = new Set()): Set<string> {
+  if (Array.isArray(data)) {
+    for (const d of data) schemaTypes(d, out);
+    return out;
+  }
+  if (data && typeof data === 'object') {
+    const t = (data as Record<string, unknown>)['@type'];
+    if (typeof t === 'string') out.add(t);
+    else if (Array.isArray(t)) {
+      for (const x of t) if (typeof x === 'string') out.add(x);
+    }
+    for (const v of Object.values(data as Record<string, unknown>)) {
+      if (v && typeof v === 'object') schemaTypes(v, out);
+    }
+  }
+  return out;
+}
 const TIMEOUT = 5000;
 const CRAWL_DELAY = 200;
 
@@ -351,6 +370,10 @@ export async function checkRobotsTxt(baseUrl: string): Promise<RobotsTxtResult> 
     }
 
     const content = await response.text();
+    // A web page (HTML) is not a robots.txt file, e.g. a login or 404 page
+    if (/^\s*<(!doctype|html)/i.test(content)) {
+      return { found: false, content: '', hasSitemapRef: false, googleBotAllowed: true, aiBotRules: false, criticalPagesBlocked: false, issues: ['No robots.txt file found'] };
+    }
     const hasSitemapRef = content.toLowerCase().includes('sitemap:');
     const googleBotBlocked = /user-agent:\s*googlebot[\s\S]*?disallow:\s*\//im.test(content);
     const aiBotRules = /gptbot|claudebot|chatgpt|bingbot.*ai|anthropic/i.test(content);
@@ -387,8 +410,23 @@ export async function checkSitemap(baseUrl: string): Promise<SitemapResult> {
       }
 
       const $ = cheerio.load(content, { xmlMode: true });
-      const urls = $('url loc').map((_, el) => $(el).text()).get();
-      const hasLastmod = $('url lastmod').length > 0;
+      let urls = $('url loc').map((_, el) => $(el).text()).get();
+      let hasLastmod = $('url lastmod').length > 0;
+
+      // Sitemap index (e.g. Rank Math, Yoast): read the child sitemaps too
+      const childSitemaps = $('sitemap loc').map((_, el) => $(el).text()).get();
+      if (childSitemaps.length > 0) {
+        if ($('sitemap lastmod').length > 0) hasLastmod = true;
+        for (const child of childSitemaps.slice(0, 10)) {
+          try {
+            const childRes = await fetch(child, { headers: { 'User-Agent': USER_AGENT } });
+            if (childRes.status !== 200) continue;
+            const c$ = cheerio.load(await childRes.text(), { xmlMode: true });
+            urls = urls.concat(c$('url loc').map((_, el) => c$(el).text()).get());
+            if (c$('url lastmod').length > 0) hasLastmod = true;
+          } catch { /* skip a broken child sitemap */ }
+        }
+      }
       const totalUrls = urls.length;
 
       // Sample check up to 20 URLs for status
@@ -458,12 +496,12 @@ export function checkSocialPresence(html: string, url: string) {
   };
 }
 
-export function checkAIReadiness(pages: PageAudit[], robotsTxt: RobotsTxtResult): AIReadinessResult {
+export function checkAIReadiness(pages: PageAudit[], robotsTxt: RobotsTxtResult, hasLlmsTxtFile: boolean = false): AIReadinessResult {
   const checks: { name: string; passed: boolean; detail: string }[] = [];
 
   // llms.txt check (from robots)
-  const hasLlmsTxt = robotsTxt.content.toLowerCase().includes('llms.txt');
-  checks.push({ name: 'llms.txt file', passed: hasLlmsTxt, detail: hasLlmsTxt ? 'llms.txt referenced' : 'No llms.txt file found. Helps AI search engines understand your site.' });
+  const hasLlmsTxt = hasLlmsTxtFile || robotsTxt.content.toLowerCase().includes('llms.txt');
+  checks.push({ name: 'llms.txt file', passed: hasLlmsTxt, detail: hasLlmsTxt ? 'llms.txt file found' : 'No llms.txt file found. Helps AI search engines understand your site.' });
 
   // Schema markup
   const pagesWithSchema = pages.filter(p => p.schemaMarkup.length > 0);
@@ -471,11 +509,11 @@ export function checkAIReadiness(pages: PageAudit[], robotsTxt: RobotsTxtResult)
   checks.push({ name: 'Structured data (schema)', passed: hasSchema, detail: hasSchema ? `${pagesWithSchema.length} pages have schema markup` : 'No schema markup found on any page.' });
 
   // FAQ schema
-  const hasFaqSchema = pages.some(p => p.schemaMarkup.some((s: any) => s['@type'] === 'FAQPage'));
+  const hasFaqSchema = pages.some(p => schemaTypes(p.schemaMarkup).has('FAQPage'));
   checks.push({ name: 'FAQ schema', passed: hasFaqSchema, detail: hasFaqSchema ? 'FAQ schema found' : 'No FAQ schema. Helps AI answer questions from your content.' });
 
   // HowTo schema
-  const hasHowToSchema = pages.some(p => p.schemaMarkup.some((s: any) => s['@type'] === 'HowTo'));
+  const hasHowToSchema = pages.some(p => schemaTypes(p.schemaMarkup).has('HowTo'));
   checks.push({ name: 'HowTo schema', passed: hasHowToSchema, detail: hasHowToSchema ? 'HowTo schema found' : 'No HowTo schema. Helps AI extract step-by-step content.' });
 
   // AI bot rules in robots.txt
@@ -543,7 +581,17 @@ export async function crawlSite(inputUrl: string, maxPages: number = 100): Promi
     Object.assign(socialPresence, socialResult);
   }
 
-  const aiReadiness = checkAIReadiness(pages, robotsTxt);
+  // Check for an llms.txt file at the site root
+  let hasLlmsTxtFile = false;
+  try {
+    const llmsRes = await fetch(`${baseUrl}/llms.txt`, { headers: { 'User-Agent': USER_AGENT } });
+    if (llmsRes.ok) {
+      const llmsText = await llmsRes.text();
+      hasLlmsTxtFile = llmsText.trim().length > 0 && !/<html/i.test(llmsText.slice(0, 500));
+    }
+  } catch { /* no llms.txt */ }
+
+  const aiReadiness = checkAIReadiness(pages, robotsTxt, hasLlmsTxtFile);
 
   // Aggregate issues
   const allIssues = aggregateIssues(pages);
