@@ -1,496 +1,481 @@
 'use client';
 
 import { useState, useCallback, useEffect, useRef } from 'react';
+import type { SiteAudit, AuditCategory } from '@/lib/crawler';
 
 declare global {
   interface Window {
-    grecaptcha: any;
+    grecaptcha?: {
+      render: (el: HTMLElement, opts: Record<string, unknown>) => number;
+      reset: () => void;
+    };
   }
 }
-import type { SiteAudit, AuditCategory } from '@/lib/crawler';
 
-const CATEGORY_META: Record<AuditCategory, { label: string; icon: string }> = {
-  'crawlability': { label: 'Crawlability', icon: '' },
-  'meta-tags': { label: 'Meta Tags', icon: '' },
-  'content': { label: 'Content', icon: '' },
-  'links': { label: 'Links', icon: '' },
-  'performance': { label: 'Performance', icon: '' },
-  'https': { label: 'HTTPS', icon: '' },
-  'ai-readiness': { label: 'AI Readiness', icon: '' },
-  'accessibility': { label: 'Accessibility', icon: '' },
+const SITE = 'https://superberry.io';
+const LOGO = `${SITE}/wp-content/uploads/2026/11/superberry-wordmark-420.webp`;
+const WHATSAPP = 'https://wa.me/918639555403?text=';
+// Public site key. The secret key lives in Vercel as RECAPTCHA_SECRET_KEY.
+const RECAPTCHA_SITE_KEY = process.env.NEXT_PUBLIC_RECAPTCHA_SITE_KEY || '6LcLjzUuAAAAAC43t-ozTmeAr_WqPD2ug0tYjyxd';
+const NEEDS_CAPTCHA = process.env.NODE_ENV === 'production';
+
+const CATEGORY_META: Record<AuditCategory, { label: string; desc: string }> = {
+  'crawlability': { label: 'Crawlability', desc: 'Robots.txt, sitemap, indexing' },
+  'meta-tags': { label: 'Meta tags', desc: 'Titles, descriptions, Open Graph' },
+  'content': { label: 'Content', desc: 'Word count and headings' },
+  'links': { label: 'Links', desc: 'Internal links and link text' },
+  'performance': { label: 'Performance', desc: 'Page load time' },
+  'https': { label: 'HTTPS', desc: 'Secure pages, mixed content' },
+  'ai-readiness': { label: 'AI readiness', desc: 'ChatGPT, Perplexity, AI Overviews' },
+  'accessibility': { label: 'Accessibility', desc: 'Image alt text' },
 };
+const CATEGORIES = Object.keys(CATEGORY_META) as AuditCategory[];
 
-function scoreColor(score: number): string {
-  if (score >= 80) return 'text-[#22c55e]';
-  if (score >= 60) return 'text-[#eab308]';
-  return 'text-[#ef4444]';
-}
+const PROGRESS = ['Connecting...', 'Crawling pages...', 'Checking meta tags...', 'Checking content...', 'Checking links...', 'Measuring load time...', 'Reading robots.txt and sitemap...', 'Checking AI readiness...', 'Calculating your score...'];
 
-function scoreColorHex(score: number): string {
-  if (score >= 80) return '#22c55e';
-  if (score >= 60) return '#eab308';
-  return '#ef4444';
-}
+// Colourblind-safe scale: violet = good, yellow = needs work, pink = poor. A text label always goes with it.
+const scoreHex = (s: number) => (s >= 80 ? '#5854B5' : s >= 60 ? '#EAB308' : '#C2185B');
+const scoreInk = (s: number) => (s >= 80 ? '#5854B5' : s >= 60 ? '#856000' : '#C2185B');
+const scoreLabel = (s: number) => (s >= 80 ? 'Good' : s >= 60 ? 'Needs work' : 'Poor');
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const domainOf = (u: string) => u.replace(/^https?:\/\//, '').replace(/\/$/, '');
+const pathOf = (u: string, base: string) => u.replace(base, '') || '/';
 
-function scoreBg(score: number): string {
-  if (score >= 80) return 'bg-[#22c55e]';
-  if (score >= 60) return 'bg-[#eab308]';
-  return 'bg-[#ef4444]';
+async function post(path: string, body: unknown) {
+  const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const data = await res.json().catch(() => ({ error: 'The audit took too long. Try "Single page" instead.' }));
+  if (!res.ok || data.error) throw new Error(data.error || 'Something went wrong. Please try again.');
+  return data;
 }
-
-function sevBadge(severity: string) {
-  const styles: Record<string, string> = {
-    error: 'bg-red-500/10 text-red-400 border-red-500/20',
-    warning: 'bg-yellow-500/10 text-yellow-400 border-yellow-500/20',
-    notice: 'bg-blue-500/10 text-blue-400 border-blue-500/20',
-  };
-  return styles[severity] || styles.notice;
-}
+const messageOf = (err: unknown) => (err instanceof Error ? err.message : 'Something went wrong. Please try again.');
 
 export default function BerryCheck() {
   const [url, setUrl] = useState('');
   const [mode, setMode] = useState<'site' | 'page'>('site');
   const [loading, setLoading] = useState(false);
-  const [crawlStatus, setCrawlStatus] = useState('');
+  const [step, setStep] = useState(0);
   const [result, setResult] = useState<SiteAudit | null>(null);
   const [error, setError] = useState('');
-  const [expandedCategory, setExpandedCategory] = useState<string | null>(null);
-  const [expandedIssue, setExpandedIssue] = useState<string | null>(null);
+  const [openCategory, setOpenCategory] = useState<AuditCategory | null>(null);
+  const [openIssue, setOpenIssue] = useState<string | null>(null);
   const [email, setEmail] = useState('');
-  const [emailSent, setEmailSent] = useState(false);
+  const [emailState, setEmailState] = useState<'idle' | 'sending' | 'sent'>('idle');
   const [emailError, setEmailError] = useState('');
-  const [sendingEmail, setSendingEmail] = useState(false);
-  const [competitorUrl, setCompetitorUrl] = useState('');
-  const [competitorResult, setCompetitorResult] = useState<SiteAudit | null>(null);
-  const [comparingCompetitor, setComparingCompetitor] = useState(false);
-  const [recaptchaToken, setRecaptchaToken] = useState('');
+  const [rivalUrl, setRivalUrl] = useState('');
+  const [rival, setRival] = useState<SiteAudit | null>(null);
+  const [rivalError, setRivalError] = useState('');
+  const [comparing, setComparing] = useState(false);
+  const [captcha, setCaptcha] = useState('');
+  const [token, setToken] = useState('');
+  const [auditSig, setAuditSig] = useState('');
+  const captchaRef = useRef<HTMLDivElement>(null);
 
-  const recaptchaRef = useRef<HTMLDivElement>(null);
+  // Prefill from ?url= and ?email=, then clear them so the email is not kept in history or analytics
+  useEffect(() => {
+    const p = new URLSearchParams(window.location.search);
+    const u = p.get('url');
+    const e = p.get('email');
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (u) setUrl(u);
+    if (e) setEmail(e);
+    if (u || e) window.history.replaceState(null, '', window.location.pathname);
+  }, []);
 
   useEffect(() => {
-    const renderRecaptcha = () => {
-      if (window.grecaptcha && recaptchaRef.current && recaptchaRef.current.childNodes.length === 0) {
-        window.grecaptcha.render(recaptchaRef.current, {
-          sitekey: '6LcLjzUuAAAAAC43t-ozTmeAr_WqPD2ug0tYjyxd',
-          callback: (token: string) => setRecaptchaToken(token),
-          'expired-callback': () => setRecaptchaToken(''),
-          theme: 'dark',
-        });
-      }
-    };
+    if (!NEEDS_CAPTCHA) return;
     const timer = setInterval(() => {
-      if (window.grecaptcha && window.grecaptcha.render) { renderRecaptcha(); clearInterval(timer); }
-    }, 500);
+      const box = captchaRef.current;
+      if (!window.grecaptcha?.render || !box) return;
+      clearInterval(timer);
+      if (box.childNodes.length) return;
+      window.grecaptcha.render(box, {
+        sitekey: RECAPTCHA_SITE_KEY,
+        callback: (t: string) => setCaptcha(t),
+        'expired-callback': () => setCaptcha(''),
+      });
+    }, 300);
     return () => clearInterval(timer);
   }, []);
 
-  const runAudit = useCallback(async () => {
-    if (!url.trim()) return;
-    setLoading(true); setError(''); setResult(null);
-    setExpandedCategory(null); setExpandedIssue(null);
-    setEmailSent(false); setCompetitorResult(null);
-    const messages = ['Connecting to server...','Checking robots.txt...','Crawling pages...','Analyzing meta tags...','Checking content quality...','Testing links...','Measuring performance...','Checking AI readiness...','Analyzing sitemap...','Detecting social profiles...','Calculating Berry Score...'];
-    let msgIdx = 0;
-    const statusInterval = setInterval(() => { setCrawlStatus(messages[Math.min(msgIdx++, messages.length - 1)]); }, 3000);
-    try {
-      setCrawlStatus(messages[0]);
-      const response = await fetch('/api/audit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: url.trim(), mode, maxPages: 15, recaptchaToken }) });
-      clearInterval(statusInterval);
-      if (!response.ok) { const data = await response.json(); throw new Error(data.error || 'Audit failed'); }
-      const data = await response.json(); setResult(data);
-    } catch (err: unknown) { const message = err instanceof Error ? err.message : 'Something went wrong'; setError(message);
-    } finally { setLoading(false); setCrawlStatus(''); setRecaptchaToken(''); if (window.grecaptcha) try { window.grecaptcha.reset(); } catch(e) {} }
-  }, [url, mode, recaptchaToken]);
+  const ready = !loading && !!url.trim() && (!NEEDS_CAPTCHA || !!captcha);
 
-  const runCompetitorAudit = useCallback(async () => {
-    if (!competitorUrl.trim()) return; setComparingCompetitor(true);
-    try { const response = await fetch('/api/audit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: competitorUrl.trim(), mode: 'site', maxPages: 15 }) });
-      if (response.ok) setCompetitorResult(await response.json());
-    } catch { /* silent */ } finally { setComparingCompetitor(false); }
-  }, [competitorUrl]);
+  const runAudit = useCallback(async () => {
+    setLoading(true); setStep(0); setError(''); setResult(null);
+    setOpenCategory(null); setOpenIssue(null);
+    setEmailState('idle'); setEmailError(''); setRival(null); setRivalError('');
+    const timer = setInterval(() => setStep(s => Math.min(s + 1, PROGRESS.length - 1)), 3000);
+    try {
+      const { compareToken, auditSig: sig, ...audit } = await post('/api/audit', { url: url.trim(), mode, maxPages: 15, recaptchaToken: captcha });
+      setToken(compareToken || ''); setAuditSig(sig || ''); setResult(audit);
+    } catch (err) {
+      setError(messageOf(err));
+    } finally {
+      clearInterval(timer);
+      setLoading(false); setCaptcha('');
+      try { window.grecaptcha?.reset(); } catch { /* captcha not on the page */ }
+    }
+  }, [url, mode, captcha]);
+
+  const runCompare = useCallback(async () => {
+    setComparing(true); setRivalError('');
+    try {
+      setRival(await post('/api/audit', { url: rivalUrl.trim(), mode: 'site', maxPages: 15, compareToken: token }));
+    } catch (err) {
+      setRivalError(messageOf(err));
+    } finally { setComparing(false); }
+  }, [rivalUrl, token]);
 
   const sendReport = useCallback(async () => {
-    if (!email.trim() || !result) return; setSendingEmail(true); setEmailError('');
-    try { const response = await fetch('/api/send-report', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: email.trim(), auditData: result }) });
-      const data = await response.json(); if (!response.ok) throw new Error(data.error); setEmailSent(true);
-    } catch (err: unknown) { const message = err instanceof Error ? err.message : 'Failed to send'; setEmailError(message);
-    } finally { setSendingEmail(false); }
-  }, [email, result]);
+    setEmailState('sending'); setEmailError('');
+    try {
+      await post('/api/send-report', { email: email.trim(), auditData: result, auditSig, token });
+      setEmailState('sent');
+    } catch (err) {
+      setEmailError(messageOf(err)); setEmailState('idle');
+    }
+  }, [email, result, auditSig, token]);
 
-  const categoryIssues = (cat: AuditCategory) => result?.issues.filter(i => i.category === cat) || [];
+  const issuesIn = (cat: AuditCategory) => result?.issues.filter(i => i.category === cat) || [];
 
   return (
-    <div className="min-h-screen bg-[#f5f4f0]">
-      <header className="bg-white border-b border-gray-100 sticky top-0 z-50">
-        <div className="max-w-6xl mx-auto px-3 sm:px-4 py-3 flex items-center justify-between">
-          <a href="https://superberry.io" className="flex items-center gap-2">
-            <div className="w-9 h-9 rounded-lg bg-gradient-to-br from-[#5B23F6] to-[#7c3aed] flex items-center justify-center shadow-sm">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="8" r="3" fill="white"/><circle cx="8" cy="14" r="3" fill="white"/><circle cx="16" cy="14" r="3" fill="white"/><path d="M12 4V2M14 3L15 1" stroke="white" strokeWidth="1.5" strokeLinecap="round"/></svg>
-            </div>
-            <span className="text-[#010619] font-bold text-xl" style={{ fontFamily: 'Sora, sans-serif' }}>Superberry</span>
-          </a>
-          <nav className="hidden md:flex items-center gap-6">
-            <a href="https://superberry.io/services/" className="text-sm text-gray-600 hover:text-[#5B23F6] transition" style={{ fontFamily: 'Poppins, sans-serif' }}>Services</a>
-            <a href="https://superberry.io/about/" className="text-sm text-gray-600 hover:text-[#5B23F6] transition" style={{ fontFamily: 'Poppins, sans-serif' }}>Company</a>
-            <a href="https://superberry.io/pricing/" className="text-sm text-gray-600 hover:text-[#5B23F6] transition" style={{ fontFamily: 'Poppins, sans-serif' }}>Pricing</a>
-            <a href="https://superberry.io/blog/" className="text-sm text-gray-600 hover:text-[#5B23F6] transition" style={{ fontFamily: 'Poppins, sans-serif' }}>Resources</a>
+    <div className="min-h-screen">
+      <header className="border-b border-line">
+        <div className="max-w-6xl mx-auto px-4 py-4 flex items-center justify-between gap-4">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <a href={SITE}><img src={LOGO} alt="Superberry" width={157} height={34} /></a>
+          <nav className="hidden md:flex items-center gap-7 text-sm">
+            <a href={`${SITE}/services/`} className="hover:text-berry">Services</a>
+            <a href={`${SITE}/about/`} className="hover:text-berry">Company</a>
+            <a href={`${SITE}/pricing/`} className="hover:text-berry">Pricing</a>
+            <a href={`${SITE}/blog/`} className="hover:text-berry">Resources</a>
           </nav>
-          <a href="https://superberry.io/contact/" className="btn-primary px-5 py-2.5 text-sm hidden md:inline-flex items-center gap-2">Get a Free Sample<span></span></a>
-          <a href="https://audit.superberry.io" className="md:hidden btn-primary px-4 py-2 text-xs rounded-lg">Free Audit</a>
+          <a href={`${SITE}/contact/`} className="btn btn-primary px-4 sm:px-5 py-2.5 text-sm">Get a Free Sample</a>
         </div>
       </header>
 
-      <section className="bg-[#010619] pb-16 pt-12">
-        <div className="max-w-3xl mx-auto px-4 sm:px-6 text-center">
-          <h1 className="text-white mb-3 text-2xl sm:text-3xl md:text-4xl" style={{ fontFamily: 'Sora, sans-serif', fontWeight: 800, lineHeight: 1.1 }}>
-            FREE WEBSITE <span className="text-[#5B23F6]">AUDIT.</span>
-          </h1>
-          <p className="text-gray-400 text-sm mb-8 max-w-lg mx-auto" style={{ fontFamily: 'Poppins, sans-serif' }}>50+ checks across SEO, performance, content, links, and AI search readiness. Powered by Superberry.</p>
-          <div className="max-w-2xl mx-auto">
+      <section className="px-4 pt-6">
+        <div className="max-w-6xl mx-auto bg-ink text-white rounded-3xl px-5 sm:px-10 py-12 sm:py-16 text-center on-dark">
+          <h1 className="display text-4xl sm:text-6xl mb-4">Free SEO and AI search website audit</h1>
+          <p className="text-paper text-base mb-8 max-w-xl mx-auto">Berry Check looks at your SEO, speed, content, links and AI search readiness. See what to fix first.</p>
+          <form className="max-w-2xl mx-auto" onSubmit={e => { e.preventDefault(); if (ready) runAudit(); }}>
             <div className="flex flex-col sm:flex-row gap-2 mb-4">
-              <input type="text" value={url} onChange={e => setUrl(e.target.value)} onKeyDown={e => e.key === 'Enter' && runAudit()}
-                placeholder="Enter website URL (e.g. example.com)"
-                className="flex-1 px-5 py-3.5 rounded-lg bg-[#0d0d1a] border border-[#5B23F6]/30 text-white text-sm placeholder:text-gray-500 focus:border-[#5B23F6] focus:ring-2 focus:ring-[#5B23F6]/20"
-                style={{ fontFamily: 'Poppins, sans-serif' }} disabled={loading} />
-              <button onClick={runAudit} disabled={loading || !url.trim() || !recaptchaToken} className="btn-primary px-7 py-3.5 text-sm whitespace-nowrap w-full sm:w-auto">
-                {loading ? 'Auditing...' : 'Run Audit'}
-              </button>
+              <input type="text" inputMode="url" value={url} onChange={e => setUrl(e.target.value)} placeholder="example.com" aria-label="Your website address" disabled={loading}
+                className="flex-1 min-w-0 px-5 py-3.5 rounded-xl bg-white text-ink text-base placeholder:text-muted" />
+              <button type="submit" disabled={!ready} className="btn btn-lime px-7 py-3.5 text-base">{loading ? 'Checking...' : 'Run free audit'}</button>
             </div>
-            <div className="flex flex-wrap items-center gap-3 justify-center">
-              <button onClick={() => setMode('site')} className={`px-5 py-2 rounded-lg text-xs font-medium transition ${mode === 'site' ? 'bg-[#5B23F6] text-white' : 'bg-transparent border border-gray-600 text-gray-400 hover:border-[#5B23F6] hover:text-white'}`}>Whole Site</button>
-              <button onClick={() => setMode('page')} className={`px-5 py-2 rounded-lg text-xs font-medium transition ${mode === 'page' ? 'bg-[#5B23F6] text-white' : 'bg-transparent border border-gray-600 text-gray-400 hover:border-[#5B23F6] hover:text-white'}`}>Single Page</button>
-              <span className="text-xs text-gray-500">Up to 15 pages free</span>
+            <div className="flex flex-wrap items-center gap-2 justify-center">
+              {(['site', 'page'] as const).map(m => (
+                <button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)}
+                  className={`px-4 py-2 rounded-lg text-xs font-medium border ${mode === m ? 'bg-white text-ink border-white' : 'border-white/40 text-white hover:border-white'}`}>
+                  {m === 'site' ? 'Whole site' : 'Single page'}
+                </button>
+              ))}
+              <span className="text-xs text-line">Up to 15 pages. No sign-up.</span>
             </div>
-            <div ref={recaptchaRef} className="flex justify-center mt-4"></div>
-          </div>
+            <div ref={captchaRef} className="captcha flex justify-center mt-5" />
+          </form>
         </div>
       </section>
 
-      <main className="max-w-5xl mx-auto px-4 sm:px-6 py-10">
+      <main className="max-w-6xl mx-auto px-4 py-10">
         {loading && (
-          <section className="text-center py-10 md:py-20 fade-in">
+          <div className="text-center py-16" role="status">
             <div className="spinner mx-auto mb-5" />
-            <p className="text-sm text-[#5B23F6] font-medium crawl-pulse" style={{ fontFamily: 'Sora, sans-serif' }}>{crawlStatus}</p>
-            <p className="text-xs text-gray-400 mt-2" style={{ fontFamily: 'Poppins, sans-serif' }}>This may take a few minutes for larger sites</p>
-          </section>
+            <p className="text-sm font-medium">{PROGRESS[step]}</p>
+            <p className="text-xs text-muted mt-2">This can take up to a minute</p>
+          </div>
         )}
 
-        {error && (<div className="bg-red-50 border border-red-200 rounded-xl p-5 text-center text-sm text-red-600 mb-8 fade-in">{error}</div>)}
+        {error && <div role="alert" className="bg-bad-soft border border-bad rounded-xl p-5 text-center text-sm text-bad mb-8">{error}</div>}
 
         {result && !loading && (
-          <div className="space-y-8 fade-in">
-            <section className="bg-[#010619] rounded-2xl p-8 text-white">
-              <div className="flex items-center gap-2 text-sm text-gray-400 mb-6" style={{ fontFamily: 'Poppins, sans-serif' }}>
-                <span className="font-medium text-white">{result.url.replace(/^https?:\/\//, '')}</span>
-                <span className="ml-3 px-2 py-0.5 rounded bg-[#5B23F6]/20 text-[#8A5CFF] text-xs">{result.pagesCrawled} pages crawled</span>
-                <span className="ml-auto text-xs text-gray-500">Audited just now</span>
-              </div>
-              <div className="flex items-center gap-8">
-                <div className="flex-shrink-0">
-                  <svg width="130" height="130" viewBox="0 0 130 130">
-                    <circle cx="65" cy="65" r="52" fill="none" stroke="#1a1a2e" strokeWidth="7" />
-                    <circle cx="65" cy="65" r="52" fill="none" stroke={scoreColorHex(result.berryScore)} strokeWidth="7" strokeLinecap="round" strokeDasharray="327" strokeDashoffset={327 - (327 * result.berryScore / 100)} className="score-ring-animated" transform="rotate(-90 65 65)" />
-                    <text x="65" y="58" textAnchor="middle" fill="white" fontSize="32" fontWeight="700" fontFamily="Sora, sans-serif">{result.berryScore}</text>
-                    <text x="65" y="78" textAnchor="middle" fill="#8A5CFF" fontSize="11" fontFamily="Poppins, sans-serif">Berry Score</text>
-                  </svg>
-                </div>
-                <div className="flex-1 grid grid-cols-2 sm:grid-cols-4 gap-3">
-                  <div className="dark-card p-4 text-center"><div className="text-xl sm:text-2xl font-bold text-red-400" style={{ fontFamily: 'Sora, sans-serif' }}>{result.summary.errors}</div><div className="text-xs text-red-400/70 mt-1">Errors</div></div>
-                  <div className="dark-card p-4 text-center"><div className="text-xl sm:text-2xl font-bold text-yellow-400" style={{ fontFamily: 'Sora, sans-serif' }}>{result.summary.warnings}</div><div className="text-xs text-yellow-400/70 mt-1">Warnings</div></div>
-                  <div className="dark-card p-4 text-center"><div className="text-xl sm:text-2xl font-bold text-blue-400" style={{ fontFamily: 'Sora, sans-serif' }}>{result.summary.notices}</div><div className="text-xs text-blue-400/70 mt-1">Notices</div></div>
-                  <div className="dark-card p-4 text-center"><div className="text-xl sm:text-2xl font-bold text-[#22c55e]" style={{ fontFamily: 'Sora, sans-serif' }}>{result.summary.passed}</div><div className="text-xs text-[#22c55e]/70 mt-1">Passed</div></div>
+          <div className="space-y-6">
+            <section className="card p-6 sm:p-8">
+              <p className="text-sm mb-6"><strong className="font-semibold">{domainOf(result.url)}</strong> <span className="text-muted">({plural(result.pagesCrawled, 'page')} checked)</span></p>
+              <div className="flex flex-col sm:flex-row items-center gap-8">
+                <svg width="150" height="150" viewBox="0 0 130 130" className="shrink-0" role="img" aria-label={`Score ${result.berryScore} of 100, ${scoreLabel(result.berryScore)}`}>
+                  <circle cx="65" cy="65" r="52" fill="none" stroke="#E8E5E2" strokeWidth="9" />
+                  <circle cx="65" cy="65" r="52" fill="none" stroke={scoreHex(result.berryScore)} strokeWidth="9" strokeLinecap="round" strokeDasharray="327" strokeDashoffset={327 - 3.27 * result.berryScore} className="score-ring" transform="rotate(-90 65 65)" />
+                  <text x="65" y="70" textAnchor="middle" fill="#1E1E1E" fontSize="36" fontFamily="Anton, sans-serif">{result.berryScore}</text>
+                  <text x="65" y="88" textAnchor="middle" fill="#5F5B57" fontSize="10">{scoreLabel(result.berryScore)}</text>
+                </svg>
+                <div className="flex-1 grid grid-cols-2 lg:grid-cols-4 gap-3 w-full">
+                  <Stat n={result.summary.errors} label="Errors" color="#C2185B" />
+                  <Stat n={result.summary.warnings} label="Warnings" color="#856000" />
+                  <Stat n={result.summary.notices} label="Notices" color="#45419A" />
+                  <Stat n={result.summary.passed} label="Passed" color="#1E1E1E" />
                 </div>
               </div>
             </section>
 
-            <section className="bg-white rounded-2xl border border-gray-200 p-7">
-              <h2 className="text-lg font-bold mb-1 text-[#010619]" style={{ fontFamily: 'Sora, sans-serif' }}>CATEGORY SCORES</h2>
-              <p className="text-xs text-gray-400 mb-5">Click any category for details</p>
+            <section className="card p-6 sm:p-8">
+              <Heading note="Select a category to see its issues">Category scores</Heading>
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                {(Object.keys(CATEGORY_META) as AuditCategory[]).map(cat => {
+                {CATEGORIES.map(cat => {
                   const score = result.categoryScores[cat] || 0;
-                  const issues = categoryIssues(cat);
-                  const errors = issues.filter(i => i.severity === 'error').length;
-                  const warnings = issues.filter(i => i.severity === 'warning').length;
-                  const isExpanded = expandedCategory === cat;
+                  const errors = issuesIn(cat).filter(i => i.severity === 'error').length;
+                  const warnings = issuesIn(cat).filter(i => i.severity === 'warning').length;
+                  const parts = [errors && plural(errors, 'error'), warnings && plural(warnings, 'warning')].filter(Boolean);
+                  const open = openCategory === cat;
                   return (
-                    <div key={cat} className={`category-card rounded-xl border-2 p-4 ${isExpanded ? 'border-[#5B23F6] bg-[#5B23F6]/5' : 'border-gray-100 hover:border-[#5B23F6]/40'}`} onClick={() => setExpandedCategory(isExpanded ? null : cat)}>
-                      <div className="text-xs font-medium text-gray-500">{CATEGORY_META[cat].icon} {CATEGORY_META[cat].label}</div>
-                      <div className={`text-2xl font-bold mt-1 ${scoreColor(score)}`} style={{ fontFamily: 'Sora, sans-serif' }}>{score}</div>
-                      <div className="h-1.5 bg-gray-100 rounded-full mt-2"><div className={`h-1.5 rounded-full bar-animated ${scoreBg(score)}`} style={{ width: `${score}%` }} /></div>
-                      <div className="text-[11px] text-[#5B23F6] mt-2 font-medium">
-                        {errors > 0 && `${errors} error${errors > 1 ? 's' : ''}`}{errors > 0 && warnings > 0 && ', '}{warnings > 0 && `${warnings} warning${warnings > 1 ? 's' : ''}`}{errors === 0 && warnings === 0 && 'All good'}
-                      </div>
-                    </div>);
+                    <button key={cat} type="button" aria-expanded={open} onClick={() => setOpenCategory(open ? null : cat)}
+                      className={`category-card text-left rounded-xl border-2 p-4 ${open ? 'border-berry bg-berry-soft' : 'border-line'}`}>
+                      <div className="text-xs font-medium text-muted">{CATEGORY_META[cat].label}</div>
+                      <div className="text-2xl font-bold mt-1" style={{ color: scoreInk(score) }}>{score}</div>
+                      <Bar value={score} color={scoreHex(score)} />
+                      <div className="text-xs mt-2">{parts.join(', ') || (score >= 80 ? 'All good' : scoreLabel(score))}</div>
+                    </button>
+                  );
                 })}
               </div>
-              {expandedCategory && (
-                <div className="mt-5 bg-[#5B23F6]/5 border border-[#5B23F6]/20 rounded-xl p-5 fade-in">
-                  <div className="flex items-center gap-2 mb-4">
-                    <span className="font-semibold text-sm" style={{ fontFamily: 'Sora, sans-serif' }}>{CATEGORY_META[expandedCategory as AuditCategory].icon} {CATEGORY_META[expandedCategory as AuditCategory].label}</span>
-                    <span className={`ml-auto text-sm font-bold ${scoreColor(result.categoryScores[expandedCategory as AuditCategory] || 0)}`}>{result.categoryScores[expandedCategory as AuditCategory] || 0}/100</span>
-                  </div>
-                  <div className="space-y-2.5">
-                    {categoryIssues(expandedCategory as AuditCategory).map((issue, i) => (
-                      <div key={i} className="flex items-center gap-2.5 text-xs">
-                        <span className={`px-2.5 py-0.5 rounded-md text-[10px] font-medium border ${sevBadge(issue.severity)}`}>{issue.severity}</span>
-                        <span className="text-gray-800">{issue.title}</span>
-                        <span className="text-gray-400 ml-auto">{issue.count} page{(issue.count || 0) > 1 ? 's' : ''}</span>
-                      </div>))}
-                    {categoryIssues(expandedCategory as AuditCategory).length === 0 && (<p className="text-xs text-[#22c55e]">No issues found in this category.</p>)}
-                  </div>
+              {openCategory && (
+                <div className="mt-4 bg-berry-soft rounded-xl p-5">
+                  <h3 className="font-semibold text-sm mb-3">{CATEGORY_META[openCategory].label}</h3>
+                  {issuesIn(openCategory).length === 0 && <p className="text-xs">No page issues found here.{openCategory === 'ai-readiness' && ' See the AI search readiness checks below.'}</p>}
+                  <ul className="space-y-2.5">
+                    {issuesIn(openCategory).map(issue => (
+                      <li key={issue.id} className="flex items-center gap-2.5 text-xs">
+                        <Severity level={issue.severity} /><span>{issue.title}</span>
+                        <span className="ml-auto whitespace-nowrap">{plural(issue.count || 1, 'page')}</span>
+                      </li>
+                    ))}
+                  </ul>
                 </div>
               )}
             </section>
 
-            <section className="bg-white rounded-2xl border border-gray-200 p-7">
-              <div className="flex items-center gap-3 mb-5">
-                <h2 className="text-lg font-bold text-[#010619]" style={{ fontFamily: 'Sora, sans-serif' }}>ISSUES FOUND</h2>
-                <span className="px-2.5 py-0.5 rounded-full bg-[#5B23F6]/10 text-[#5B23F6] text-xs font-medium">{result.issues.length} total</span>
-              </div>
-              <div className="divide-y divide-gray-100">
-                {result.issues.slice(0, 15).map((issue, i) => (
-                  <div key={i}>
-                    <div className="issue-row flex items-start gap-3 py-3.5" onClick={() => setExpandedIssue(expandedIssue === issue.id ? null : issue.id)}>
-                      <span className={`px-2.5 py-0.5 rounded-md text-[10px] font-medium mt-0.5 whitespace-nowrap border ${sevBadge(issue.severity)}`}>{issue.severity}</span>
-                      <div className="flex-1 min-w-0">
-                        <div className="text-sm font-medium text-[#010619]">{issue.title}</div>
-                        <div className="text-xs text-gray-400 mt-0.5">{issue.description}</div>
-                      </div>
-                      <span className="text-xs text-gray-400 whitespace-nowrap">{issue.count} page{(issue.count || 0) > 1 ? 's' : ''}</span>
-                    </div>
-                    {expandedIssue === issue.id && issue.affectedPages && (
-                      <div className="bg-gray-50 rounded-xl p-4 mb-3 ml-16 fade-in">
-                        <div className="text-xs text-gray-600 mb-3 p-3 bg-white rounded-lg border border-gray-200">
-                          <strong className="font-semibold text-[#010619]">How to fix:</strong> {issue.howToFix}
+            <section className="card p-6 sm:p-8">
+              <Heading note={result.issues.length ? `${result.issues.length} in total. Select one to see the fix.` : 'Nothing to fix on the pages we checked.'}>Issues found</Heading>
+              <div className="divide-y divide-line">
+                {result.issues.map(issue => {
+                  const open = openIssue === issue.id;
+                  const affected = issue.affectedPages || [];
+                  return (
+                    <div key={issue.id}>
+                      <button type="button" aria-expanded={open} className="issue-row w-full text-left flex items-start gap-3 py-3.5" onClick={() => setOpenIssue(open ? null : issue.id)}>
+                        <span className="w-16 shrink-0 pt-0.5"><Severity level={issue.severity} /></span>
+                        <span className="flex-1 min-w-0">
+                          <span className="block text-sm font-medium">{issue.title}</span>
+                          <span className="block text-xs text-muted mt-0.5">{issue.description}</span>
+                        </span>
+                        <span className="text-xs text-muted whitespace-nowrap">{plural(issue.count || 1, 'page')}</span>
+                      </button>
+                      {open && (
+                        <div className="bg-mist rounded-xl p-4 mb-3 text-xs">
+                          <p className="mb-3"><strong className="font-semibold">How to fix:</strong> {issue.howToFix}</p>
+                          <ul className="space-y-1.5">
+                            {affected.slice(0, 10).map(p => <li key={p} className="text-berry-dark break-all">{pathOf(p, result.url)}</li>)}
+                            {affected.length > 10 && <li className="text-muted">and {affected.length - 10} more</li>}
+                          </ul>
                         </div>
-                        <div className="overflow-x-auto"><table className="w-full text-xs min-w-[400px]"><thead><tr className="text-gray-500 border-b"><th className="text-left py-1.5 font-medium">Affected URL</th></tr></thead>
-                          <tbody>{issue.affectedPages.slice(0, 10).map((pageUrl, j) => (<tr key={j} className="border-b border-gray-100"><td className="py-2 text-[#5B23F6] truncate max-w-md">{pageUrl.replace(result.url, '')}</td></tr>))}
-                            {issue.affectedPages.length > 10 && <tr><td className="py-2 text-gray-400 text-center">+ {issue.affectedPages.length - 10} more</td></tr>}
-                          </tbody></table></div>
-                      </div>
-                    )}
-                  </div>))}
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             </section>
 
-            <section className="bg-[#010619] rounded-2xl p-7 text-white">
-              <div className="flex items-center gap-2.5 mb-1">
-                
-                <h2 className="text-lg font-bold" style={{ fontFamily: 'Sora, sans-serif' }}>AI SEARCH READINESS</h2>
-                <span className={`ml-auto text-xl font-bold ${scoreColor(result.aiReadiness.score)}`}>{result.aiReadiness.score}/100</span>
-              </div>
-              <p className="text-xs text-gray-400 mb-6">How well your site is optimized for ChatGPT, Perplexity, Gemini, and AI Overviews</p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {result.aiReadiness.checks.map((check, i) => (
-                  <div key={i} className="dark-card p-3 flex items-center gap-2.5 text-xs">
-                    <span className={`text-sm ${check.passed ? 'Yes' : 'No'}`}>{check.passed ? 'Yes' : 'No'}</span>
-                    <span className="text-gray-300">{check.name}</span>
-                  </div>))}
-              </div>
+            <section className="card p-6 sm:p-8">
+              <Heading note="How ready your site is for ChatGPT, Perplexity, Gemini and Google AI Overviews">AI search readiness: {result.aiReadiness.score}/100</Heading>
+              <ul className="grid sm:grid-cols-2 gap-3">
+                {result.aiReadiness.checks.map(c => (
+                  <li key={c.name} className="bg-mist rounded-lg p-3 flex items-start gap-3 text-xs">
+                    <YesNo ok={c.passed} /><span><span className="block font-medium">{c.name}</span><span className="text-muted">{c.detail}</span></span>
+                  </li>
+                ))}
+              </ul>
             </section>
 
-            <section className="bg-white rounded-2xl border border-gray-200 p-7">
-              <h2 className="text-lg font-bold mb-1 text-[#010619]" style={{ fontFamily: 'Sora, sans-serif' }}>SOCIAL MEDIA PRESENCE</h2>
-              <p className="text-xs text-gray-400 mb-5">Detected from website links and meta tags</p>
-              <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
-                {result.socialPresence.platforms.map((p, i) => (
-                  <div key={i} className="border border-gray-200 rounded-xl p-4 hover:border-[#5B23F6]/30 transition">
-                    <div className="text-sm font-semibold text-[#010619]" style={{ fontFamily: 'Sora, sans-serif' }}>{p.name}</div>
-                    <span className={`inline-flex items-center gap-1 text-[11px] px-2.5 py-0.5 rounded-md mt-2 font-medium ${p.found ? 'bg-[#22c55e]/10 text-[#22c55e]' : 'bg-red-500/10 text-red-400'}`}>{p.found ? 'Found' : 'Not found'}</span>
-                    <div className="text-[11px] text-gray-400 mt-1.5">Link: {p.linkOnSite ? 'Yes' : 'No'} | Tags: {p.metaTags ? 'Yes' : 'No'}</div>
-                  </div>))}
-              </div>
+            <section className="card p-6 sm:p-8">
+              <Heading note="Based on the links and tags on your home page">Social profiles</Heading>
+              <ul className="grid grid-cols-2 md:grid-cols-3 gap-3">
+                {result.socialPresence.platforms.map(p => (
+                  <li key={p.name} className="border border-line rounded-xl p-4 flex items-center gap-3 text-sm">
+                    <YesNo ok={p.found} /><span><span className="block font-medium">{p.name}</span><span className="text-xs text-muted">{p.found ? 'Linked' : 'Not linked'}</span></span>
+                  </li>
+                ))}
+              </ul>
             </section>
 
-            <section className="bg-white rounded-2xl border border-gray-200 p-7">
-              <h2 className="text-lg font-bold mb-5 text-[#010619]" style={{ fontFamily: 'Sora, sans-serif' }}>ROBOTS.TXT & SITEMAP</h2>
-              <div className="grid md:grid-cols-2 gap-6">
-                <div>
-                  <div className="flex items-center gap-2 mb-3">
-                    <span className="text-sm font-semibold text-[#010619]">robots.txt</span>
-                    <span className={`text-[11px] px-2.5 py-0.5 rounded-md font-medium ${result.robotsTxt.found ? 'Found' : 'Not found'}`}>{result.robotsTxt.found ? 'Found' : 'Not found'}</span>
-                  </div>
+            <section className="card p-6 sm:p-8">
+              <Heading>Robots.txt and sitemap</Heading>
+              <div className="grid md:grid-cols-2 gap-6 text-xs">
+                <div className="min-w-0 space-y-2">
+                  <Check ok={result.robotsTxt.found} label="robots.txt found" />
                   {result.robotsTxt.found && (<>
-                    <pre className="bg-[#010619] text-gray-300 rounded-xl p-4 text-xs overflow-x-auto max-h-32 font-mono leading-relaxed">{result.robotsTxt.content.substring(0, 500)}</pre>
-                    <div className="mt-3 space-y-1.5 text-xs">
-                      <div className="flex items-center gap-2"><span className={result.robotsTxt.hasSitemapRef ? 'Yes' : 'No'}>{result.robotsTxt.hasSitemapRef ? 'Yes' : 'No'}</span>Sitemap reference</div>
-                      <div className="flex items-center gap-2"><span className={result.robotsTxt.googleBotAllowed ? 'Yes' : 'No'}>{result.robotsTxt.googleBotAllowed ? 'Yes' : 'No'}</span>Googlebot allowed</div>
-                      <div className="flex items-center gap-2"><span className={result.robotsTxt.aiBotRules ? 'Yes' : 'No'}>{result.robotsTxt.aiBotRules ? 'Yes' : 'No'}</span>AI bot rules</div>
-                    </div></>)}
+                    <Check ok={result.robotsTxt.hasSitemapRef} label="Points to a sitemap" />
+                    <Check ok={result.robotsTxt.googleBotAllowed} label="Googlebot allowed" />
+                    <Check ok={result.robotsTxt.aiBotRules} label="AI bot rules" />
+                    <pre className="bg-ink text-paper rounded-xl p-4 overflow-auto max-h-40 whitespace-pre-wrap break-all">{result.robotsTxt.content.substring(0, 500)}</pre>
+                  </>)}
                 </div>
-                <div>
-                  <div className="flex items-center gap-2 mb-3">
-                    <span className="text-sm font-semibold text-[#010619]">sitemap.xml</span>
-                    <span className={`text-[11px] px-2.5 py-0.5 rounded-md font-medium ${result.sitemap.found ? 'Found' : 'Not found'}`}>{result.sitemap.found ? 'Found' : 'Not found'}</span>
-                  </div>
+                <div className="min-w-0 space-y-2">
+                  <Check ok={result.sitemap.found} label="Sitemap found" />
                   {result.sitemap.found && (<>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-3">
-                      <div className="bg-[#010619] rounded-xl p-3 text-center"><div className="text-lg font-bold text-white">{result.sitemap.totalUrls}</div><div className="text-[11px] text-gray-400">Total URLs</div></div>
-                      <div className="bg-[#010619] rounded-xl p-3 text-center"><div className="text-lg font-bold text-[#22c55e]">{result.sitemap.validUrls}</div><div className="text-[11px] text-gray-400">Valid</div></div>
-                      <div className="bg-[#010619] rounded-xl p-3 text-center"><div className="text-lg font-bold text-red-400">{result.sitemap.brokenUrls}</div><div className="text-[11px] text-gray-400">Broken</div></div>
-                      <div className="bg-[#010619] rounded-xl p-3 text-center"><div className="text-lg font-bold text-yellow-400">{result.sitemap.redirectUrls}</div><div className="text-[11px] text-gray-400">Redirects</div></div>
+                    <Check ok={result.sitemap.isValidXml} label="Valid XML" />
+                    <Check ok={result.sitemap.hasLastmod} label="Last modified dates" />
+                    <div className="grid grid-cols-2 gap-2 pt-1">
+                      <Stat n={result.sitemap.totalUrls} label="URLs listed" color="#1E1E1E" />
+                      <Stat n={result.sitemap.validUrls} label="Working" color="#5854B5" />
+                      <Stat n={result.sitemap.brokenUrls} label="Broken" color="#C2185B" />
+                      <Stat n={result.sitemap.redirectUrls} label="Redirecting" color="#856000" />
                     </div>
-                    <div className="space-y-1.5 text-xs">
-                      <div className="flex items-center gap-2"><span className={result.sitemap.isValidXml ? 'Yes' : 'No'}>{result.sitemap.isValidXml ? 'Yes' : 'No'}</span>Valid XML</div>
-                      <div className="flex items-center gap-2"><span className={result.sitemap.hasLastmod ? 'Yes' : 'No'}>{result.sitemap.hasLastmod ? 'Yes' : 'No'}</span>Lastmod dates</div>
-                    </div></>)}
+                    {result.sitemap.totalUrls > 20 && <p className="text-muted">Working, broken and redirecting are estimates from the first 20 URLs.</p>}
+                  </>)}
                 </div>
               </div>
             </section>
 
-            <section className="bg-white rounded-2xl border border-gray-200 p-7">
-              <h2 className="text-lg font-bold mb-5 text-[#010619]" style={{ fontFamily: 'Sora, sans-serif' }}>ALL CRAWLED PAGES</h2>
+            <section className="card p-6 sm:p-8">
+              <Heading>Pages checked</Heading>
               <div className="overflow-x-auto">
-                <table className="w-full text-xs"><thead><tr className="text-gray-400 border-b border-gray-200"><th className="text-left py-2.5 font-medium">URL</th><th className="text-left py-2.5 font-medium w-24">Score</th><th className="text-center py-2.5 font-medium w-16">Errors</th><th className="text-center py-2.5 font-medium w-16">Warnings</th><th className="text-center py-2.5 font-medium w-16">Status</th></tr></thead>
-                  <tbody>{result.pages.slice(0, 20).map((page, i) => (
-                    <tr key={i} className="border-b border-gray-50 hover:bg-[#5B23F6]/[0.02] transition">
-                      <td className="py-2.5 text-[#5B23F6] truncate max-w-xs">{page.url.replace(result.url, '') || '/'}</td>
-                      <td className="py-2.5"><div className="flex items-center gap-2"><div className="w-14 h-1.5 bg-gray-100 rounded-full"><div className={`h-1.5 rounded-full ${scoreBg(page.score)}`} style={{ width: `${page.score}%` }} /></div><span className="font-semibold">{page.score}</span></div></td>
-                      <td className="py-2.5 text-center text-red-400 font-medium">{page.issues.filter(x => x.severity === 'error').length || '-'}</td>
-                      <td className="py-2.5 text-center text-yellow-500 font-medium">{page.issues.filter(x => x.severity === 'warning').length || '-'}</td>
-                      <td className={`py-2.5 text-center font-medium ${page.status === 200 ? 'text-[#22c55e]' : 'text-red-400'}`}>{page.status}</td>
-                    </tr>))}</tbody></table>
-                {result.pages.length > 20 && (<p className="text-center text-xs text-gray-400 mt-4">Showing 20 of {result.pages.length} pages</p>)}
+                <table className="w-full text-xs min-w-[480px]">
+                  <thead><tr className="text-muted border-b border-line text-left"><th className="py-2.5 font-medium">Page</th><th className="font-medium w-28">Score</th><th className="font-medium w-16">Errors</th><th className="font-medium w-20">Warnings</th><th className="font-medium w-16">Status</th></tr></thead>
+                  <tbody>{result.pages.map(page => (
+                    <tr key={page.url} className="border-b border-paper">
+                      <td className="py-2.5 pr-3 break-all">{pathOf(page.url, result.url)}</td>
+                      <td><div className="flex items-center gap-2 pr-4"><Bar value={page.score} color={scoreHex(page.score)} /><span className="font-semibold">{page.score}</span></div></td>
+                      <td>{page.issues.filter(x => x.severity === 'error').length}</td>
+                      <td>{page.issues.filter(x => x.severity === 'warning').length}</td>
+                      <td className={page.status === 200 ? '' : 'text-bad font-semibold'}>{page.status}</td>
+                    </tr>))}</tbody>
+                </table>
               </div>
             </section>
 
-            <section className="bg-white rounded-2xl border border-gray-200 p-7">
-              <h2 className="text-lg font-bold mb-1 text-[#010619]" style={{ fontFamily: 'Sora, sans-serif' }}>COMPARE WITH COMPETITOR</h2>
-              <p className="text-xs text-gray-400 mb-5">Run a side-by-side audit against any competitor</p>
-              <div className="flex gap-2 mb-5">
-                <input type="text" value={competitorUrl} onChange={e => setCompetitorUrl(e.target.value)} placeholder="Enter competitor URL"
-                  className="flex-1 px-4 py-3 rounded-lg border border-gray-200 text-sm focus:border-[#5B23F6] focus:ring-2 focus:ring-[#5B23F6]/10" disabled={comparingCompetitor} />
-                <button onClick={runCompetitorAudit} disabled={comparingCompetitor || !competitorUrl.trim()} className="btn-primary px-6 py-3 text-sm">
-                  {comparingCompetitor ? 'Comparing...' : 'Compare'}
-                </button>
-              </div>
-              {competitorResult && (
-                <div className="fade-in">
-                  <div className="flex items-center gap-5 mb-5 text-xs">
-                    <div className="flex items-center gap-2"><span className="w-3 h-3 rounded bg-[#5B23F6]" /><span className="font-medium text-[#010619]">{result.url.replace(/^https?:\/\//, '')}</span><span className="text-gray-400">(you)</span></div>
-                    <div className="flex items-center gap-2"><span className="w-3 h-3 rounded bg-[#FB45B4]" /><span className="font-medium text-[#010619]">{competitorResult.url.replace(/^https?:\/\//, '')}</span><span className="text-gray-400">(competitor)</span></div>
+            <section className="card p-6 sm:p-8">
+              <Heading note="We run the same checks on their site">Compare with a competitor</Heading>
+              <form className="flex flex-col sm:flex-row gap-2" onSubmit={e => { e.preventDefault(); if (rivalUrl.trim() && !comparing) runCompare(); }}>
+                <input type="text" inputMode="url" value={rivalUrl} onChange={e => setRivalUrl(e.target.value)} placeholder="competitor.com" aria-label="Competitor website address" disabled={comparing}
+                  className="flex-1 min-w-0 px-4 py-3 rounded-xl border border-muted text-base" />
+                <button type="submit" disabled={comparing || !rivalUrl.trim() || !token} className="btn btn-primary px-6 py-3 text-sm">{comparing ? 'Comparing...' : 'Compare'}</button>
+              </form>
+              {rivalError && <p role="alert" className="text-xs text-bad mt-3">{rivalError}</p>}
+              {rival && (
+                <div className="mt-6 text-xs">
+                  <div className="flex flex-wrap gap-5 mb-3">
+                    <span className="flex items-center gap-2"><span className="w-3 h-3 rounded bg-berry" />{domainOf(result.url)} (you)</span>
+                    <span className="flex items-center gap-2"><span className="w-3 h-3 rounded bg-ink" />{domainOf(rival.url)}</span>
                   </div>
-                  <div className="space-y-2.5">
-                    <div className="flex items-center gap-3 py-3 border-b border-gray-200">
-                      <span className="text-xs font-semibold w-28 text-[#010619]">Berry Score</span>
-                      <div className="flex-1">
-                        <div className="flex gap-1 items-center mb-1.5"><div className="flex-1 h-2.5 bg-gray-100 rounded-full"><div className="h-2.5 rounded-full bg-[#5B23F6]" style={{ width: `${result.berryScore}%` }} /></div><span className="text-xs font-bold text-[#5B23F6] w-8">{result.berryScore}</span></div>
-                        <div className="flex gap-1 items-center"><div className="flex-1 h-2.5 bg-gray-100 rounded-full"><div className="h-2.5 rounded-full bg-[#FB45B4]" style={{ width: `${competitorResult.berryScore}%` }} /></div><span className="text-xs font-bold text-[#FB45B4] w-8">{competitorResult.berryScore}</span></div>
+                  {[{ label: 'Overall score', a: result.berryScore, b: rival.berryScore }, ...CATEGORIES.map(cat => ({ label: CATEGORY_META[cat].label, a: result.categoryScores[cat] || 0, b: rival.categoryScores[cat] || 0 }))].map((row, i) => (
+                    <div key={row.label} className={`flex items-center gap-3 py-2.5 border-t border-line ${i === 0 ? 'font-semibold' : ''}`}>
+                      <span className="w-24 shrink-0">{row.label}</span>
+                      <div className="flex-1 space-y-1">
+                        <div className="flex gap-2 items-center"><Bar value={row.a} color="#5854B5" /><span className="w-7 text-right text-berry font-semibold">{row.a}</span></div>
+                        <div className="flex gap-2 items-center"><Bar value={row.b} color="#1E1E1E" /><span className="w-7 text-right font-semibold">{row.b}</span></div>
                       </div>
                     </div>
-                    {(Object.keys(CATEGORY_META) as AuditCategory[]).map(cat => (
-                      <div key={cat} className="flex items-center gap-3 py-2 border-b border-gray-50 text-xs">
-                        <span className="w-28 text-gray-500 font-medium">{CATEGORY_META[cat].label}</span>
-                        <span className={`w-8 text-center font-bold ${scoreColor(result.categoryScores[cat] || 0)}`}>{result.categoryScores[cat] || 0}</span>
-                        <span className="text-gray-300">vs</span>
-                        <span className={`w-8 text-center font-bold ${scoreColor(competitorResult.categoryScores[cat] || 0)}`}>{competitorResult.categoryScores[cat] || 0}</span>
-                      </div>))}
-                  </div>
-                </div>)}
+                  ))}
+                </div>
+              )}
             </section>
 
-            <section className="bg-gradient-to-br from-[#5B23F6] to-[#4C17E5] rounded-2xl p-10 text-center text-white">
-              <h2 className="text-xl sm:text-2xl font-bold mb-2" style={{ fontFamily: 'Sora, sans-serif' }}>GET YOUR FULL PDF REPORT</h2>
-              <p className="text-purple-200 text-sm mb-7">Enter your email to receive the complete audit with actionable fixes</p>
-              {!emailSent ? (<>
-                <div className="flex gap-2 max-w-md mx-auto">
-                  <input type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="you@company.com"
-                    className="flex-1 px-5 py-3.5 rounded-lg text-sm text-gray-900 bg-white border-0 focus:ring-2 focus:ring-[#FB45B4]" disabled={sendingEmail} />
-                  <button onClick={sendReport} disabled={sendingEmail || !email.trim()}
-                    className="px-6 py-3.5 bg-white text-[#5B23F6] hover:bg-[#E9E1FF] rounded-lg text-sm font-semibold transition disabled:opacity-50">
-                    {sendingEmail ? 'Sending...' : 'Send Report'}
-                  </button>
-                </div>
-                {emailError && <p className="text-red-300 text-xs mt-3">{emailError}</p>}
-                <p className="text-purple-300/70 text-[11px] mt-4">Free. No spam. Report link expires in 48 hours.</p>
-              </>) : (
-                <div className="fade-in">
-                  <div className="text-2xl sm:text-3xl md:text-4xl mb-3"></div>
-                  <p className="text-xl font-bold" style={{ fontFamily: 'Sora, sans-serif' }}>Report sent to {email}</p>
-                  <p className="text-purple-200 text-sm mt-2">Check your inbox. Download link expires in 48 hours.</p>
-                </div>)}
+            <section className="bg-ink rounded-3xl p-8 sm:p-12 text-center text-white on-dark">
+              {emailState === 'sent' ? (
+                <div role="status"><h2 className="display text-3xl mb-2">Report sent</h2><p className="text-paper text-sm">Check the inbox for {email}.</p></div>
+              ) : (<>
+                <h2 className="display text-3xl mb-2">Get the full report by email</h2>
+                <p className="text-paper text-sm mb-7">Your scores, the issues and how to fix each one</p>
+                <form className="flex flex-col sm:flex-row gap-2 max-w-lg mx-auto" onSubmit={e => { e.preventDefault(); if (email.trim() && emailState === 'idle') sendReport(); }}>
+                  <input type="email" autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="you@company.com" aria-label="Your email" disabled={emailState === 'sending'}
+                    className="flex-1 min-w-0 px-5 py-3.5 rounded-xl text-base text-ink bg-white" />
+                  <button type="submit" disabled={emailState === 'sending' || !email.trim()} className="btn btn-lime px-6 py-3.5 text-sm">{emailState === 'sending' ? 'Sending...' : 'Send my report'}</button>
+                </form>
+                {emailError && <p role="alert" className="text-lime text-sm mt-3">{emailError}</p>}
+              </>)}
             </section>
           </div>
         )}
 
-        
-            {/* Features Section - shown when no results */}
-            {!result && !loading && (
-              <div className="mt-8 space-y-12">
-                <div className="text-center">
-                  <h2 className="text-xl sm:text-2xl font-bold text-[#010619] mb-2" style={{ fontFamily: 'Sora, sans-serif' }}>WHAT BERRY CHECK ANALYZES</h2>
-                  <p className="text-gray-400 text-sm" style={{ fontFamily: 'Poppins, sans-serif' }}>Comprehensive audit across 8 categories, 50+ individual checks</p>
-                </div>
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                  {[{icon:'',t:'Crawlability',d:'Robots.txt, sitemap, indexing'},{icon:'',t:'Meta Tags',d:'Titles, descriptions, Open Graph'},{icon:'',t:'Content Quality',d:'Word count, headings, readability'},{icon:'',t:'Links',d:'Broken links, internal linking'},{icon:'',t:'Performance',d:'Load time, page size, resources'},{icon:'',t:'HTTPS Security',d:'SSL, mixed content, redirects'},{icon:'',t:'AI Readiness',d:'Schema, structured data, AEO'},{icon:'',t:'Accessibility',d:'Alt tags, contrast, ARIA'}].map((item,i) => (
-                    <div key={i} className="bg-white rounded-xl border border-gray-200 p-5 hover:border-[#5B23F6]/30 hover:shadow-sm transition">
-                      <div className="text-2xl mb-2">{item.icon}</div>
-                      <div className="font-semibold text-sm text-[#010619] mb-1" style={{ fontFamily: 'Sora, sans-serif' }}>{item.t}</div>
-                      <div className="text-xs text-gray-400" style={{ fontFamily: 'Poppins, sans-serif' }}>{item.d}</div>
-                    </div>
-                  ))}
-                </div>
-                <div className="bg-[#010619] rounded-2xl p-8 md:p-12 text-center text-white">
-                  <h3 className="text-xl font-bold mb-3" style={{ fontFamily: 'Sora, sans-serif' }}>NEED A FULL MARKETING AUDIT?</h3>
-                  <p className="text-gray-400 text-sm mb-6 max-w-md mx-auto" style={{ fontFamily: 'Poppins, sans-serif' }}>Berry Check is a free tool by Superberry. For a complete marketing review with strategy recommendations, talk to our team.</p>
-                  <div className="flex flex-col sm:flex-row gap-3 justify-center items-center">
-                    <a href="https://superberry.io/contact/" className="btn-primary px-6 py-3 text-sm">Get a Free Sample</a>
-                    <a href="https://superberry.io/pricing/" className="btn-outline px-6 py-3 text-sm text-white border-white/30 hover:bg-white/10">View Pricing</a>
+        {!result && !loading && (
+          <div className="space-y-12">
+            <div>
+              <h2 className="display text-3xl mb-6">What Berry Check looks at</h2>
+              <dl className="grid grid-cols-2 md:grid-cols-4 gap-x-8 gap-y-6">
+                {CATEGORIES.map(cat => (
+                  <div key={cat} className="border-t-2 border-ink pt-3">
+                    <dt className="font-semibold text-sm">{CATEGORY_META[cat].label}</dt>
+                    <dd className="text-sm text-muted mt-1">{CATEGORY_META[cat].desc}</dd>
                   </div>
-                </div>
-              </div>
-            )}
-
-        <footer className="bg-[#010619] text-white mt-16">
-          <div className="max-w-6xl mx-auto px-4 py-8 md:py-12">
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-6 sm:gap-8 mb-10">
-              <div>
-                <div className="flex items-center gap-2 mb-4">
-                  <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-[#5B23F6] to-[#7c3aed] flex items-center justify-center">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="8" r="3" fill="white"/><circle cx="8" cy="14" r="3" fill="white"/><circle cx="16" cy="14" r="3" fill="white"/></svg>
-                  </div>
-                  <span className="font-bold text-lg" style={{ fontFamily: 'Sora, sans-serif' }}>Superberry</span>
-                </div>
-                <p className="text-gray-400 text-sm leading-relaxed" style={{ fontFamily: 'Poppins, sans-serif' }}>AI-powered marketing agency. Human thinking. AI-powered execution.</p>
-              </div>
-              <div>
-                <h4 className="font-semibold text-sm mb-4" style={{ fontFamily: 'Sora, sans-serif' }}>Services</h4>
-                <div className="space-y-2.5">
-                  <a href="https://superberry.io/services/" className="block text-sm text-gray-400 hover:text-[#5B23F6] transition">Strategy & Growth</a>
-                  <a href="https://superberry.io/services/" className="block text-sm text-gray-400 hover:text-[#5B23F6] transition">Paid Growth</a>
-                  <a href="https://superberry.io/services/" className="block text-sm text-gray-400 hover:text-[#5B23F6] transition">Search Visibility</a>
-                  <a href="https://superberry.io/services/" className="block text-sm text-gray-400 hover:text-[#5B23F6] transition">Content & Creative</a>
-                </div>
-              </div>
-              <div>
-                <h4 className="font-semibold text-sm mb-4" style={{ fontFamily: 'Sora, sans-serif' }}>Company</h4>
-                <div className="space-y-2.5">
-                  <a href="https://superberry.io/about/" className="block text-sm text-gray-400 hover:text-[#5B23F6] transition">About</a>
-                  <a href="https://superberry.io/contact/" className="block text-sm text-gray-400 hover:text-[#5B23F6] transition">Contact</a>
-                  <a href="https://superberry.io/pricing/" className="block text-sm text-gray-400 hover:text-[#5B23F6] transition">Pricing</a>
-                  <a href="https://superberry.io/blog/" className="block text-sm text-gray-400 hover:text-[#5B23F6] transition">Blog</a>
-                </div>
-              </div>
-              <div>
-                <h4 className="font-semibold text-sm mb-4" style={{ fontFamily: 'Sora, sans-serif' }}>Free Tools</h4>
-                <div className="space-y-2.5">
-                  <a href="https://audit.superberry.io" className="block text-sm text-[#5B23F6] font-medium">Berry Check Audit</a>
-                  <a href="https://superberry.io/free-tools/" className="block text-sm text-gray-400 hover:text-[#5B23F6] transition">AI Visibility Report</a>
-                  <a href="https://superberry.io/free-tools/" className="block text-sm text-gray-400 hover:text-[#5B23F6] transition">Free Ad Review</a>
-                </div>
-              </div>
+                ))}
+              </dl>
             </div>
-            <div className="border-t border-gray-800 pt-6 flex flex-col md:flex-row items-center justify-between gap-4">
-              <p className="text-xs text-gray-500" style={{ fontFamily: 'Poppins, sans-serif' }}>(c) 2026 Superberry. All rights reserved.</p>
-              <div className="flex gap-4">
-                <a href="https://superberry.io/privacy/" className="text-xs text-gray-500 hover:text-gray-300 transition">Privacy</a>
-                <a href="https://superberry.io/terms/" className="text-xs text-gray-500 hover:text-gray-300 transition">Terms</a>
+            <div className="bg-lime rounded-3xl p-8 sm:p-12 flex flex-col md:flex-row md:items-center justify-between gap-6">
+              <div>
+                <h2 className="display text-3xl mb-2">Want a person to review it?</h2>
+                <p className="text-sm max-w-md">The tool finds the issues. Our team tells you which ones cost you leads, then fixes them.</p>
+              </div>
+              <div className="flex flex-col sm:flex-row gap-3 shrink-0">
+                <a href={`${SITE}/contact/`} className="btn bg-ink text-white hover:bg-berry px-6 py-3 text-sm">Book a review</a>
+                <a href={`${WHATSAPP}${encodeURIComponent('Hi Superberry, I used Berry Check and have a question.')}`} target="_blank" rel="noopener" className="btn border-2 border-ink hover:bg-white px-6 py-3 text-sm">Chat on WhatsApp</a>
               </div>
             </div>
           </div>
-        </footer>
+        )}
       </main>
+
+      <footer className="bg-ink text-white on-dark">
+        <div className="max-w-6xl mx-auto px-4 py-12 grid grid-cols-2 md:grid-cols-4 gap-8">
+          <div className="col-span-2 md:col-span-1">
+            <p className="font-semibold text-lg mb-2">Superberry</p>
+            <p className="text-sm text-line">AI marketing agency for growing brands.</p>
+          </div>
+          <FooterCol title="Services" links={[['Strategy and growth', '/services/growth-marketing-strategy/'], ['Paid growth', '/services/ads-management/'], ['Search visibility', '/services/ai-seo-services/'], ['Content and creative', '/services/ai-ad-videos/']]} />
+          <FooterCol title="Company" links={[['About', '/about/'], ['Contact', '/contact/'], ['Pricing', '/pricing/'], ['Blog', '/blog/']]} />
+          <FooterCol title="More" links={[['Free tools', '/free-tools/'], ['Case studies', '/case-studies/'], ['Privacy', '/privacy/'], ['Terms', '/terms/']]} />
+        </div>
+        <p className="border-t border-white/20 py-5 text-center text-xs text-line">© Superberry. All rights reserved.</p>
+      </footer>
+
+      <a href={`${WHATSAPP}${encodeURIComponent('Hi Superberry, I have a question about my website audit.')}`} target="_blank" rel="noopener"
+        className="btn btn-primary fixed bottom-5 right-5 z-50 px-5 py-3 text-sm shadow-lg">WhatsApp us</a>
+    </div>
+  );
+}
+
+function Heading({ children, note }: { children: React.ReactNode; note?: string }) {
+  return (
+    <div className="mb-5">
+      <h2 className="display text-2xl">{children}</h2>
+      {note && <p className="text-sm text-muted mt-1">{note}</p>}
+    </div>
+  );
+}
+
+function Severity({ level }: { level: 'error' | 'warning' | 'notice' }) {
+  const look = { error: 'bg-bad text-white', warning: 'bg-mid text-ink', notice: 'bg-berry-soft text-berry-dark border border-berry' }[level];
+  const text = { error: 'Error', warning: 'Warning', notice: 'Notice' }[level];
+  return <span className={`inline-block px-2 py-0.5 rounded-md text-[11px] font-semibold ${look}`}>{text}</span>;
+}
+
+function YesNo({ ok }: { ok: boolean }) {
+  return <span role="img" aria-label={ok ? 'Yes' : 'No'} className={`inline-flex shrink-0 w-5 h-5 rounded-full text-white text-[11px] font-bold items-center justify-center ${ok ? 'bg-berry' : 'bg-bad'}`}>{ok ? '✓' : '✕'}</span>;
+}
+
+function Check({ ok, label }: { ok: boolean; label: string }) {
+  return <p className="flex items-center gap-2"><YesNo ok={ok} />{label}</p>;
+}
+
+function Bar({ value, color }: { value: number; color: string }) {
+  return <div className="w-full h-1.5 mt-1 bg-paper rounded-full"><div className="h-1.5 rounded-full" style={{ width: `${value}%`, background: color }} /></div>;
+}
+
+function Stat({ n, label, color }: { n: number; label: string; color: string }) {
+  return (
+    <div className="bg-mist rounded-xl p-4 text-center">
+      <div className="text-2xl font-bold" style={{ color }}>{n}</div>
+      <div className="text-xs text-muted mt-1">{label}</div>
+    </div>
+  );
+}
+
+function FooterCol({ title, links }: { title: string; links: [string, string][] }) {
+  return (
+    <div>
+      <h3 className="font-semibold text-sm mb-3">{title}</h3>
+      <ul className="space-y-2">
+        {links.map(([text, href]) => <li key={href}><a href={`${SITE}${href}`} className="text-sm text-line hover:text-lime">{text}</a></li>)}
+      </ul>
     </div>
   );
 }
