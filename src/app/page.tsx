@@ -149,7 +149,7 @@ export default function BerryCheck() {
             <a href={`${SITE}/pricing/`} className="hover:text-berry">Pricing</a>
             <a href={`${SITE}/blog/`} className="hover:text-berry">Resources</a>
           </nav>
-          <a href={`${SITE}/contact/`} className="btn btn-primary px-4 sm:px-5 py-2.5 text-sm">Get a Free Sample</a>
+          <a href={`${SITE}/contact/`} className="btn btn-primary px-4 sm:px-5 py-2.5 text-sm">Contact us</a>
         </div>
       </header>
 
