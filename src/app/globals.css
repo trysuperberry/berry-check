@@ -34,6 +34,8 @@ body {
 
 .card { background: #fff; border: 1px solid var(--color-line); border-radius: 16px; }
 
+/* In a layer so utilities such as hidden can override it */
+@layer components {
 .btn {
   display: inline-flex; align-items: center; justify-content: center;
   border-radius: 12px; font-weight: 500; cursor: pointer; text-align: center;
@@ -46,6 +48,7 @@ body {
 .btn-outline { border: 1.5px solid #fff; color: #fff; }
 .btn-outline:hover { background: #fff; color: var(--color-ink); }
 .btn:disabled { opacity: 0.55; cursor: default; }
+}
 
 .category-card { cursor: pointer; transition: border-color 0.2s ease; }
 .category-card:hover { border-color: var(--color-berry); }
@@ -54,6 +57,9 @@ body {
 
 :focus-visible { outline: 3px solid var(--color-berry); outline-offset: 2px; }
 .on-dark :focus-visible { outline-color: var(--color-lime); }
+
+.menu summary { list-style: none; }
+.menu summary::-webkit-details-marker { display: none; }
 
 @keyframes scoreReveal { from { stroke-dashoffset: 327; } }
 .score-ring { animation: scoreReveal 1.2s ease-out; }
