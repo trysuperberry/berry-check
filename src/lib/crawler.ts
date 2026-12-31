@@ -127,6 +127,12 @@ function schemaTypes(data: unknown, out: Set<string> = new Set()): Set<string> {
 }
 const TIMEOUT = 5000;
 const CRAWL_DELAY = 200;
+// Stop adding pages after this, so the audit always finishes inside the 60 second server limit
+const CRAWL_BUDGET = 25000;
+
+function quickFetch(url: string, init: RequestInit = {}): Promise<Response> {
+  return fetch(url, { headers: { 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(4000), ...init });
+}
 
 async function fetchPage(url: string): Promise<{ html: string; status: number; redirectUrl?: string; loadTime: number }> {
   const start = Date.now();
@@ -364,7 +370,7 @@ export async function checkRobotsTxt(baseUrl: string): Promise<RobotsTxtResult> 
   const issues: string[] = [];
 
   try {
-    const response = await fetch(url, { headers: { 'User-Agent': USER_AGENT } });
+    const response = await quickFetch(url);
     if (response.status !== 200) {
       return { found: false, content: '', hasSitemapRef: false, googleBotAllowed: true, aiBotRules: false, criticalPagesBlocked: false, issues: ['No robots.txt file found'] };
     }
@@ -398,7 +404,7 @@ export async function checkSitemap(baseUrl: string): Promise<SitemapResult> {
 
   for (const sitemapUrl of sitemapUrls) {
     try {
-      const response = await fetch(sitemapUrl, { headers: { 'User-Agent': USER_AGENT } });
+      const response = await quickFetch(sitemapUrl);
       if (response.status !== 200) continue;
 
       const content = await response.text();
@@ -417,10 +423,10 @@ export async function checkSitemap(baseUrl: string): Promise<SitemapResult> {
       const childSitemaps = $('sitemap loc').map((_, el) => $(el).text()).get();
       if (childSitemaps.length > 0) {
         if ($('sitemap lastmod').length > 0) hasLastmod = true;
-        for (const child of childSitemaps.slice(0, 10)) {
+        const children = await Promise.all(childSitemaps.slice(0, 10).map(child => quickFetch(child).catch(() => null)));
+        for (const childRes of children) {
+          if (!childRes || childRes.status !== 200) continue;
           try {
-            const childRes = await fetch(child, { headers: { 'User-Agent': USER_AGENT } });
-            if (childRes.status !== 200) continue;
             const c$ = cheerio.load(await childRes.text(), { xmlMode: true });
             urls = urls.concat(c$('url loc').map((_, el) => c$(el).text()).get());
             if (c$('url lastmod').length > 0) hasLastmod = true;
@@ -435,13 +441,12 @@ export async function checkSitemap(baseUrl: string): Promise<SitemapResult> {
       let redirectUrls = 0;
       const sample = urls.slice(0, 20);
 
-      for (const u of sample) {
-        try {
-          const r = await fetch(u, { method: 'HEAD', headers: { 'User-Agent': USER_AGENT }, redirect: 'manual' });
-          if (r.status >= 200 && r.status < 300) validUrls++;
-          else if (r.status >= 300 && r.status < 400) redirectUrls++;
-          else brokenUrls++;
-        } catch { brokenUrls++; }
+      const checks = await Promise.all(sample.map(u => quickFetch(u, { method: 'HEAD', redirect: 'manual' }).catch(() => null)));
+      for (const r of checks) {
+        if (!r) { brokenUrls++; continue; }
+        if (r.status >= 200 && r.status < 300) validUrls++;
+        else if (r.status >= 300 && r.status < 400) redirectUrls++;
+        else brokenUrls++;
       }
 
       // Extrapolate
@@ -542,7 +547,8 @@ export async function crawlSite(inputUrl: string, maxPages: number = 100): Promi
   const pages: PageAudit[] = [];
 
   // Crawl pages
-  while (toVisit.length > 0 && visited.size < maxPages) {
+  const startedAt = Date.now();
+  while (toVisit.length > 0 && visited.size < maxPages && Date.now() - startedAt < CRAWL_BUDGET) {
     const currentUrl = toVisit.shift()!;
     if (visited.has(currentUrl)) continue;
     visited.add(currentUrl);
@@ -570,8 +576,7 @@ export async function crawlSite(inputUrl: string, maxPages: number = 100): Promi
   }
 
   // Run site-wide checks
-  const robotsTxt = await checkRobotsTxt(baseUrl);
-  const sitemap = await checkSitemap(baseUrl);
+  const [robotsTxt, sitemap] = await Promise.all([checkRobotsTxt(baseUrl), checkSitemap(baseUrl)]);
   const socialPresence = checkSocialPresence(pages[0]?.internalLinks ? pages.map(p => '').join('') : '', baseUrl);
 
   // Re-check social from homepage
@@ -584,7 +589,7 @@ export async function crawlSite(inputUrl: string, maxPages: number = 100): Promi
   // Check for an llms.txt file at the site root
   let hasLlmsTxtFile = false;
   try {
-    const llmsRes = await fetch(`${baseUrl}/llms.txt`, { headers: { 'User-Agent': USER_AGENT } });
+    const llmsRes = await quickFetch(`${baseUrl}/llms.txt`);
     if (llmsRes.ok) {
       const llmsText = await llmsRes.text();
       hasLlmsTxtFile = llmsText.trim().length > 0 && !/<html/i.test(llmsText.slice(0, 500));
