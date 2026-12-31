@@ -82,9 +82,7 @@ export function generateReportHTML(rawAudit: SiteAudit): string {
 
     return `<tr>
       <td style="padding:10px 12px;border-bottom:1px solid #E8E5E2;vertical-align:top;">
-        <span style="display:inline-block;padding:2px 8px;border-radius:4px;font-size:10px;font-weight:600;color:#fff;background:${sevColor(issue.severity)};">${issue.severity.toUpperCase()}</span>
-      </td>
-      <td style="padding:10px 12px;border-bottom:1px solid #E8E5E2;vertical-align:top;">
+        <div style="margin-bottom:4px;"><span style="display:inline-block;padding:2px 8px;border-radius:4px;font-size:10px;font-weight:600;color:#fff;background:${sevColor(issue.severity)};">${issue.severity.toUpperCase()}</span></div>
         <div style="font-weight:500;font-size:13px;margin-bottom:2px;">${issue.title}</div>
         <div style="font-size:11px;color:#5F5B57;margin-bottom:4px;">${issue.description}</div>
         <div style="font-size:11px;color:#444;background:#F6F4F2;padding:6px 8px;border-radius:4px;margin-bottom:4px;">
@@ -142,7 +140,7 @@ export function generateReportHTML(rawAudit: SiteAudit): string {
 </style>
 </head>
 <body>
-<div class="page" style="padding:32px;">
+<div class="page" style="padding:28px 16px;">
 
   <!-- Header -->
   <table><tr>
@@ -181,7 +179,7 @@ export function generateReportHTML(rawAudit: SiteAudit): string {
   <!-- Issues -->
   <h2>Issues found (${audit.issues.length})</h2>
   <table>
-    <thead><tr><th style="width:80px;">Severity</th><th>Issue</th><th style="width:60px;text-align:center;">Pages</th></tr></thead>
+    <thead><tr><th>Issue</th><th style="width:60px;text-align:center;">Pages</th></tr></thead>
     <tbody>${issueRows}</tbody>
   </table>
 
