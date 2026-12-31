@@ -13,6 +13,7 @@ declare global {
 }
 
 const SITE = 'https://superberry.io';
+const NAV: [string, string][] = [['Services', '/services/'], ['Company', '/about/'], ['Pricing', '/pricing/'], ['Resources', '/blog/']];
 const LOGO = `${SITE}/wp-content/uploads/2026/11/superberry-wordmark-420.webp`;
 const WHATSAPP = 'https://wa.me/918639555403?text=';
 // Public site key. The secret key lives in Vercel as RECAPTCHA_SECRET_KEY.
@@ -69,6 +70,7 @@ export default function BerryCheck() {
   const [token, setToken] = useState('');
   const [auditSig, setAuditSig] = useState('');
   const captchaRef = useRef<HTMLDivElement>(null);
+  const mainRef = useRef<HTMLElement>(null);
 
   // Prefill from ?url= and ?email=, then clear them so the email is not kept in history or analytics
   useEffect(() => {
@@ -96,6 +98,11 @@ export default function BerryCheck() {
     }, 300);
     return () => clearInterval(timer);
   }, []);
+
+  // On phones the results sit below the form, so bring progress, errors and results into view
+  useEffect(() => {
+    if (loading || result || error) mainRef.current?.scrollIntoView({ block: 'start' });
+  }, [loading, result, error]);
 
   const ready = !loading && !!url.trim() && (!NEEDS_CAPTCHA || !!captcha);
 
@@ -143,13 +150,19 @@ export default function BerryCheck() {
         <div className="max-w-6xl mx-auto px-4 py-4 flex items-center justify-between gap-4">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <a href={SITE}><img src={LOGO} alt="Superberry" width={157} height={34} /></a>
-          <nav className="hidden md:flex items-center gap-7 text-sm">
-            <a href={`${SITE}/services/`} className="hover:text-berry">Services</a>
-            <a href={`${SITE}/about/`} className="hover:text-berry">Company</a>
-            <a href={`${SITE}/pricing/`} className="hover:text-berry">Pricing</a>
-            <a href={`${SITE}/blog/`} className="hover:text-berry">Resources</a>
+          <nav aria-label="Main" className="hidden md:flex items-center gap-7 text-sm">
+            {NAV.map(([text, href]) => <a key={href} href={`${SITE}${href}`} className="hover:text-berry">{text}</a>)}
           </nav>
-          <a href={`${SITE}/contact/`} className="btn btn-primary px-4 sm:px-5 py-2.5 text-sm">Contact us</a>
+          <a href={`${SITE}/contact/`} className="btn btn-primary hidden md:inline-flex px-5 py-2.5 text-sm">Contact us</a>
+          <details className="menu md:hidden relative">
+            <summary aria-label="Menu" className="flex w-11 h-11 items-center justify-center rounded-lg bg-ink text-white cursor-pointer">
+              <svg width="20" height="20" viewBox="0 0 20 20" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14" /></svg>
+            </summary>
+            <nav aria-label="Main" className="absolute right-0 top-full mt-2 z-50 w-56 bg-white border border-line rounded-xl p-2 shadow-lg">
+              {NAV.map(([text, href]) => <a key={href} href={`${SITE}${href}`} className="block px-4 py-3 text-base rounded-lg hover:bg-mist">{text}</a>)}
+              <a href={`${SITE}/contact/`} className="btn btn-primary w-full mt-1 px-4 py-3 text-base">Contact us</a>
+            </nav>
+          </details>
         </div>
       </header>
 
@@ -166,7 +179,7 @@ export default function BerryCheck() {
             <div className="flex flex-wrap items-center gap-2 justify-center">
               {(['site', 'page'] as const).map(m => (
                 <button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)}
-                  className={`px-4 py-2 rounded-lg text-xs font-medium border ${mode === m ? 'bg-white text-ink border-white' : 'border-white/40 text-white hover:border-white'}`}>
+                  className={`px-4 min-h-11 rounded-lg text-sm font-medium border ${mode === m ? 'bg-white text-ink border-white' : 'border-white/40 text-white hover:border-white'}`}>
                   {m === 'site' ? 'Whole site' : 'Single page'}
                 </button>
               ))}
@@ -177,7 +190,7 @@ export default function BerryCheck() {
         </div>
       </section>
 
-      <main className="max-w-6xl mx-auto px-4 py-10">
+      <main ref={mainRef} className="max-w-6xl mx-auto px-4 py-10">
         {loading && (
           <div className="text-center py-16" role="status">
             <div className="spinner mx-auto mb-5" />
@@ -288,9 +301,9 @@ export default function BerryCheck() {
 
             <section className="card p-6 sm:p-8">
               <Heading note="Based on the links and tags on your home page">Social profiles</Heading>
-              <ul className="grid grid-cols-2 md:grid-cols-3 gap-3">
+              <ul className="grid grid-cols-1 min-[360px]:grid-cols-2 md:grid-cols-3 gap-3">
                 {result.socialPresence.platforms.map(p => (
-                  <li key={p.name} className="border border-line rounded-xl p-4 flex items-center gap-3 text-sm">
+                  <li key={p.name} className="border border-line rounded-xl p-3 sm:p-4 flex items-center gap-2 sm:gap-3 text-sm">
                     <YesNo ok={p.found} /><span><span className="block font-medium">{p.name}</span><span className="text-xs text-muted">{p.found ? 'Linked' : 'Not linked'}</span></span>
                   </li>
                 ))}
@@ -329,14 +342,14 @@ export default function BerryCheck() {
             <section className="card p-6 sm:p-8">
               <Heading>Pages checked</Heading>
               <div className="overflow-x-auto">
-                <table className="w-full text-xs min-w-[480px]">
-                  <thead><tr className="text-muted border-b border-line text-left"><th className="py-2.5 font-medium">Page</th><th className="font-medium w-28">Score</th><th className="font-medium w-16">Errors</th><th className="font-medium w-20">Warnings</th><th className="font-medium w-16">Status</th></tr></thead>
+                <table className="w-full text-xs">
+                  <thead><tr className="text-muted border-b border-line text-left"><th className="py-2.5 font-medium">Page</th><th className="font-medium w-12 sm:w-28">Score</th><th className="font-medium w-12 sm:w-16">Errors</th><th className="font-medium w-20 hidden sm:table-cell">Warnings</th><th className="font-medium w-11 sm:w-16">Status</th></tr></thead>
                   <tbody>{result.pages.map(page => (
                     <tr key={page.url} className="border-b border-paper">
                       <td className="py-2.5 pr-3 break-all">{pathOf(page.url, result.url)}</td>
-                      <td><div className="flex items-center gap-2 pr-4"><Bar value={page.score} color={scoreHex(page.score)} /><span className="font-semibold">{page.score}</span></div></td>
+                      <td><div className="flex items-center gap-2 sm:pr-4"><div className="hidden sm:block flex-1"><Bar value={page.score} color={scoreHex(page.score)} /></div><span className="font-semibold">{page.score}</span></div></td>
                       <td>{page.issues.filter(x => x.severity === 'error').length}</td>
-                      <td>{page.issues.filter(x => x.severity === 'warning').length}</td>
+                      <td className="hidden sm:table-cell">{page.issues.filter(x => x.severity === 'warning').length}</td>
                       <td className={page.status === 200 ? '' : 'text-bad font-semibold'}>{page.status}</td>
                     </tr>))}</tbody>
                 </table>
@@ -424,11 +437,14 @@ export default function BerryCheck() {
           <FooterCol title="Company" links={[['About', '/about/'], ['Contact', '/contact/'], ['Pricing', '/pricing/'], ['Blog', '/blog/']]} />
           <FooterCol title="More" links={[['Free tools', '/free-tools/'], ['Case studies', '/case-studies/'], ['Privacy', '/privacy/'], ['Terms', '/terms/']]} />
         </div>
-        <p className="border-t border-white/20 py-5 text-center text-xs text-line">© Superberry. All rights reserved.</p>
+        <p className="border-t border-white/20 pt-5 pb-24 md:pb-5 text-center text-xs text-line">© Superberry. All rights reserved.</p>
       </footer>
 
       <a href={`${WHATSAPP}${encodeURIComponent('Hi Superberry, I have a question about my website audit.')}`} target="_blank" rel="noopener"
-        className="btn btn-primary fixed bottom-5 right-5 z-50 px-5 py-3 text-sm shadow-lg">WhatsApp us</a>
+        aria-label="WhatsApp us" className="btn btn-primary fixed bottom-5 right-5 z-40 max-sm:w-13 max-sm:h-13 max-sm:rounded-full sm:px-5 sm:py-3 text-sm shadow-lg">
+        <svg className="sm:hidden" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3a9 9 0 0 0-7.8 13.5L3 21l4.6-1.1A9 9 0 1 0 12 3zM8.5 10.5h7M8.5 14h4.5" /></svg>
+        <span className="hidden sm:inline">WhatsApp us</span>
+      </a>
     </div>
   );
 }
@@ -473,8 +489,8 @@ function FooterCol({ title, links }: { title: string; links: [string, string][] 
   return (
     <div>
       <h3 className="font-semibold text-sm mb-3">{title}</h3>
-      <ul className="space-y-2">
-        {links.map(([text, href]) => <li key={href}><a href={`${SITE}${href}`} className="text-sm text-line hover:text-lime">{text}</a></li>)}
+      <ul>
+        {links.map(([text, href]) => <li key={href}><a href={`${SITE}${href}`} className="block py-2 text-sm text-line hover:text-lime">{text}</a></li>)}
       </ul>
     </div>
   );
