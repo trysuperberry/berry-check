@@ -30,7 +30,7 @@ function sevColor(sev: string): string {
 }
 
 // Escape every string from the crawl before it goes into HTML
-function esc(v: string): string {
+export function esc(v: string): string {
   return v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 function escDeep<T>(v: T): T {

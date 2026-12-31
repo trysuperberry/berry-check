@@ -2,24 +2,22 @@ import dns from 'dns/promises';
 import net from 'net';
 import { NextRequest, NextResponse } from 'next/server';
 import { crawlSite } from '@/lib/crawler';
-import { makeToken, checkToken, clientIp, signAudit } from '@/lib/token';
+import { emailProblem, sendReportEmail } from '@/lib/email';
+import { emailType, recordLead, type Lead } from '@/lib/leads';
 
 export const maxDuration = 60;
 
-const rateLimiter = new Map<string, { count: number; resetAt: number }>();
-const MAX_REQUESTS = 10;
-const WINDOW_MS = 3600000;
-
-function checkRateLimit(ip: string): boolean {
+// Counts per visitor and per inbox, so nobody can use the form to flood someone else's email
+const HOUR = 3600000;
+const hits = new Map<string, { count: number; resetAt: number }>();
+function allow(key: string, max: number): boolean {
   const now = Date.now();
-  const entry = rateLimiter.get(ip);
+  const entry = hits.get(key);
   if (!entry || now > entry.resetAt) {
-    rateLimiter.set(ip, { count: 1, resetAt: now + WINDOW_MS });
+    hits.set(key, { count: 1, resetAt: now + HOUR });
     return true;
   }
-  if (entry.count >= MAX_REQUESTS) return false;
-  entry.count++;
-  return true;
+  return ++entry.count <= max;
 }
 
 async function verifyRecaptcha(token: string, ip: string): Promise<boolean> {
@@ -52,50 +50,52 @@ async function hostStatus(hostname: string): Promise<'ok' | 'private' | 'missing
   }
 }
 
+const fail = (error: string, status: number) => NextResponse.json({ error }, { status });
+
 export async function POST(request: NextRequest) {
   try {
-    const ip = clientIp(request.headers);
-    if (!checkRateLimit(ip)) {
-      return NextResponse.json({ error: 'You have reached 10 audits this hour. Please try again later.' }, { status: 429 });
+    const ip = (request.headers.get('x-forwarded-for') || 'unknown').split(',')[0].trim();
+    const body = await request.json();
+    const text = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+    const email = text(body.email);
+    const url = text(body.url);
+    if (!url) return fail('Enter your website address.', 400);
+    if (!email) return fail('Enter your email address.', 400);
+
+    // Typing mistakes (status 400) are caught before the captcha is used up, so the visitor keeps their tick
+    const problem = await emailProblem(email);
+    if (problem) return fail(problem, 400);
+
+    let site: URL;
+    try { site = new URL(/^https?:\/\//i.test(url) ? url : `https://${url}`); } catch { return fail('That website address is not valid. Try yourbrand.com.', 400); }
+    const host = await hostStatus(site.hostname);
+    if (host === 'private') return fail('Please enter a public website address.', 400);
+
+    if (!(await verifyRecaptcha(text(body.recaptchaToken), ip))) return fail('Please complete the captcha and try again.', 403);
+    if (!allow(`ip:${ip}`, 10)) return fail('You have reached 10 audits this hour. Please try again later.', 429);
+
+    if (!allow(`to:${email.toLowerCase()}`, 3)) return fail('We already sent 3 reports to this email in the last hour. Please try again later.', 429);
+
+    const lead: Lead = { email, website: site.hostname, type: emailType(email, site.hostname), score: null, result: 'Website could not be reached' };
+    const audit = host === 'ok' ? await crawlSite(site.href, 15) : null;
+    if (!audit?.pagesCrawled) {
+      await recordLead(lead);
+      return fail("We couldn't reach that website. Check the address and try again.", 422);
     }
 
-    const { url, mode = 'site', maxPages = 10, recaptchaToken, compareToken } = await request.json();
+    lead.score = audit.berryScore;
+    let sent = true;
+    try { await sendReportEmail(email, audit); } catch (error) {
+      sent = false;
+      console.error('Report email failed:', error instanceof Error ? error.message : error);
+    }
+    lead.result = sent ? 'Report sent' : 'Report email failed, please send it by hand';
+    await recordLead(lead);
+    if (!sent) return fail('Your audit is done, but the email could not be sent. Please try again, or message us on WhatsApp.', 502);
 
-    let verified = false;
-    if (compareToken && typeof compareToken === 'string') {
-      verified = checkToken(compareToken, ip);
-    } else if (recaptchaToken && typeof recaptchaToken === 'string') {
-      verified = await verifyRecaptcha(recaptchaToken, ip);
-    } else if (!process.env.RECAPTCHA_SECRET_KEY && process.env.NODE_ENV !== 'production') {
-      verified = true;
-    }
-    if (!verified) {
-      return NextResponse.json({ error: 'Please complete the captcha and try again.' }, { status: 403 });
-    }
-
-    if (!url || typeof url !== 'string') {
-      return NextResponse.json({ error: 'Enter a website address.' }, { status: 400 });
-    }
-    let cleanUrl = url.trim();
-    if (!/^https?:\/\//i.test(cleanUrl)) cleanUrl = `https://${cleanUrl}`;
-    let parsed: URL;
-    try { parsed = new URL(cleanUrl); } catch {
-      return NextResponse.json({ error: 'That address is not valid. Try example.com.' }, { status: 400 });
-    }
-    const host = await hostStatus(parsed.hostname);
-    if (host === 'private') {
-      return NextResponse.json({ error: 'Please enter a public website address.' }, { status: 400 });
-    }
-
-    const cappedMaxPages = Math.min(Math.max(1, Number(maxPages) || 10), 15);
-    const result = host === 'ok' ? await crawlSite(cleanUrl, mode === 'page' ? 1 : cappedMaxPages) : null;
-    if (!result?.pagesCrawled) {
-      return NextResponse.json({ error: "We couldn't reach that website. Check the address and try again." }, { status: 422 });
-    }
-
-    return NextResponse.json({ ...result, auditSig: signAudit(result), compareToken: compareToken ? undefined : makeToken(ip) });
+    return NextResponse.json({ issues: audit.issues.length });
   } catch (error: unknown) {
     console.error('Audit error:', error);
-    return NextResponse.json({ error: 'The audit could not finish. Please try again.' }, { status: 500 });
+    return fail('The audit could not finish. Please try again.', 500);
   }
 }
