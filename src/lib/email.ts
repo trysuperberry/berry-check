@@ -55,13 +55,13 @@ export async function sendReportEmail(
   const htmlContent = `<!DOCTYPE html>
 <html>
 <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head>
-<body style="font-family:Poppins,-apple-system,'Segoe UI',Arial,sans-serif;background:#E8E5E2;padding:24px 12px;margin:0;color:#1E1E1E;">
+<body style="font-family:Poppins,-apple-system,'Segoe UI',Arial,sans-serif;background:#E8E5E2;padding:16px 8px;margin:0;color:#1E1E1E;">
   <div style="max-width:680px;margin:0 auto;background:#fff;border-radius:16px;overflow:hidden;">
-    <div style="background:#1E1E1E;padding:28px 32px;">
+    <div style="background:#1E1E1E;padding:24px 16px;">
       <div style="font-size:22px;font-weight:700;color:#fff;">Berry Check <span style="color:#E6FF2E;">by Superberry</span></div>
       <p style="color:#DAD6D1;font-size:14px;margin:6px 0 0;">Your website audit is ready</p>
     </div>
-    <div style="padding:28px 32px;font-size:14px;line-height:1.6;">
+    <div style="padding:24px 16px;font-size:14px;line-height:1.6;">
       <p style="margin:0 0 12px;"><strong>${auditedDomain}</strong> scored <strong>${berryScore} out of 100</strong>.</p>
       <p style="margin:0 0 20px;">The full report is below, with every issue and how to fix it. Keep this email. The online copy is temporary.</p>
       <a href="${reportUrl}" style="display:inline-block;background:#5854B5;color:#fff;text-decoration:none;padding:12px 26px;border-radius:12px;font-size:15px;font-weight:500;">Open the online copy</a>
